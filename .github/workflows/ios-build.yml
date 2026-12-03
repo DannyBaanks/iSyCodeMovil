@@ -78,7 +78,32 @@ jobs:
           actual=$(cat .build/llama/SOURCE_COMMIT)
           echo "llama.cpp XCFramework: $actual (cache hit: ${{ steps.llama-cache.outputs.cache-hit || 'false' }})"
           test "$actual" = "$expected"
-      
+
+      # idevice (jkcoxson/idevice FFI) powers the on-device "this iPhone" mode
+      # (LoopbackDeviceSession: WDA launch, app list, screenshots over a loopback VPN).
+      # The Swift side is behind `#if canImport(idevice)`: without this framework the
+      # app still compiles but silently ships without the feature.
+      - name: Restore idevice iOS XCFramework
+        id: idevice-cache
+        uses: actions/cache@v4
+        with:
+          path: .build/idevice
+          key: idevice-xcframework-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('scripts/build-idevice-xcframework.sh') }}
+
+      - name: Build pinned idevice iOS XCFramework
+        if: steps.idevice-cache.outputs.cache-hit != 'true'
+        run: bash scripts/build-idevice-xcframework.sh
+
+      - name: Verify idevice XCFramework revision
+        run: |
+          set -euo pipefail
+          expected=$(sed -n 's/^readonly IDEVICE_COMMIT="\(.*\)"$/\1/p' scripts/build-idevice-xcframework.sh)
+          test -n "$expected"
+          test -d .build/idevice/idevice.xcframework
+          actual=$(cat .build/idevice/SOURCE_COMMIT)
+          echo "idevice XCFramework: $actual (cache hit: ${{ steps.idevice-cache.outputs.cache-hit || 'false' }})"
+          test "$actual" = "$expected"
+
       - name: Generate Xcode project
         run: xcodegen generate
       
@@ -139,6 +164,16 @@ jobs:
           echo "Unsigned IPA size: $(du -h IysCodeMovil-unsigned.ipa | cut -f1)"
           echo "llama.cpp source: $(cat .build/llama/SOURCE_COMMIT)"
       
+      - name: Verify idevice is linked into the app
+        run: |
+          set -euo pipefail
+          BIN="${{ steps.find_app.outputs.app_path }}/IysCodeMovil"
+          if ! grep -aq 'tunnel_create_rppairing' "$BIN"; then
+            echo "::error::idevice is not linked: the IPA would ship without on-device WDA control."
+            exit 1
+          fi
+          echo "idevice linked: $(cat .build/idevice/SOURCE_COMMIT)"
+
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
@@ -204,6 +239,31 @@ jobs:
           test -d .build/llama/llama.xcframework
           actual=$(cat .build/llama/SOURCE_COMMIT)
           echo "llama.cpp XCFramework: $actual (cache hit: ${{ steps.llama-cache.outputs.cache-hit || 'false' }})"
+          test "$actual" = "$expected"
+
+      # idevice (jkcoxson/idevice FFI) powers the on-device "this iPhone" mode
+      # (LoopbackDeviceSession: WDA launch, app list, screenshots over a loopback VPN).
+      # The Swift side is behind `#if canImport(idevice)`: without this framework the
+      # app still compiles but silently ships without the feature.
+      - name: Restore idevice iOS XCFramework
+        id: idevice-cache
+        uses: actions/cache@v4
+        with:
+          path: .build/idevice
+          key: idevice-xcframework-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('scripts/build-idevice-xcframework.sh') }}
+
+      - name: Build pinned idevice iOS XCFramework
+        if: steps.idevice-cache.outputs.cache-hit != 'true'
+        run: bash scripts/build-idevice-xcframework.sh
+
+      - name: Verify idevice XCFramework revision
+        run: |
+          set -euo pipefail
+          expected=$(sed -n 's/^readonly IDEVICE_COMMIT="\(.*\)"$/\1/p' scripts/build-idevice-xcframework.sh)
+          test -n "$expected"
+          test -d .build/idevice/idevice.xcframework
+          actual=$(cat .build/idevice/SOURCE_COMMIT)
+          echo "idevice XCFramework: $actual (cache hit: ${{ steps.idevice-cache.outputs.cache-hit || 'false' }})"
           test "$actual" = "$expected"
 
       - name: Generate Xcode project

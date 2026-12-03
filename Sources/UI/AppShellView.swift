@@ -110,7 +110,7 @@ public struct AppShellView: View {
         }
         .simultaneousGesture(edgeSwipeGesture)
         .animation(reduceMotion ? nil : settleAnimation, value: router.isSidebarOpen)
-        .onChange(of: router.isSidebarOpen) { if $0 { OCHaptics.light() } }
+        .onChange(of: router.isSidebarOpen) { if $0 { OCHaptics.drawer() } }
         .onChange(of: router.activeDestination) { _ in compactPath = NavigationPath() }
     }
 

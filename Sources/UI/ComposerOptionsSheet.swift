@@ -57,6 +57,7 @@ struct ComposerOptionsButton: View {
 }
 
 private struct ComposerOptionsSheet: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var agentMode: AgentMode
     @Binding var flowMode: Bool
     let availableModes: [AgentMode]
@@ -65,7 +66,6 @@ private struct ComposerOptionsSheet: View {
     let pick: (@escaping () -> Void) -> Void
     let coordinator: MultimodalComposerCoordinator
     @Environment(\.dynamicTypeSize) private var textSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showMore = false
 
     var body: some View {
@@ -114,6 +114,7 @@ private struct ComposerOptionsSheet: View {
                     }
                     .tint(IysThemePreferences.active.accent)
                     .onChange(of: flowMode) { _ in OCHaptics.selection() }
+                    .animation(reduceMotion ? nil : OCMotion.expoOut(), value: flowMode)
                 }
 
                 optionRow(
@@ -126,6 +127,7 @@ private struct ComposerOptionsSheet: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     Button {
+                        OCHaptics.selection()
                         withAnimation(reduceMotion ? nil : OCMotion.smooth) { showMore.toggle() }
                     } label: {
                         HStack {
@@ -154,7 +156,7 @@ private struct ComposerOptionsSheet: View {
                                 pick { NotificationCenter.default.post(name: .openSecretVaultSheet, object: nil) }
                             }
                         }
-                        .transition(.opacity)
+                        .ocBlurReplaceTransition()
                     }
                 }
             }
