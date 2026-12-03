@@ -37,6 +37,9 @@ targets:
       - framework: .build/llama/llama.xcframework
         embed: false
         codeSign: false
+      - framework: .build/idevice/idevice.xcframework
+        embed: false
+        codeSign: false
 
   IysCodeMovil:
     type: application
@@ -53,6 +56,9 @@ targets:
       - target: IysCodeMovilCore
       - framework: .build/llama/llama.xcframework
         embed: true
+        codeSign: false
+      - framework: .build/idevice/idevice.xcframework
+        embed: false
         codeSign: false
     settings:
       base:
@@ -73,6 +79,9 @@ targets:
     dependencies:
       - target: IysCodeMovilCore
       - framework: .build/llama/llama.xcframework
+        embed: false
+        codeSign: false
+      - framework: .build/idevice/idevice.xcframework
         embed: false
         codeSign: false
     settings:
