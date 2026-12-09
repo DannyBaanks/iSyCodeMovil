@@ -68,6 +68,7 @@ final class ChatDrawerTests: XCTestCase {
     @MainActor
     func testChangeProviderFromModelPicker() throws {
         #if targetEnvironment(simulator)
+        continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--readme-screenshot=chat"]
         app.launch()
@@ -78,6 +79,10 @@ final class ChatDrawerTests: XCTestCase {
         let changeProvider = app.buttons["model-picker-change-provider"]
         XCTAssertTrue(changeProvider.waitForExistence(timeout: 5))
         changeProvider.tap()
+
+        let cloud = app.buttons["runtime-track-connected"]
+        XCTAssertTrue(cloud.waitForExistence(timeout: 5))
+        cloud.tap()
 
         let chooseProvider = app.buttons["runtime-choose-provider"]
         XCTAssertTrue(chooseProvider.waitForExistence(timeout: 5))
