@@ -448,11 +448,11 @@ public enum AgentMode: String, CaseIterable, Identifiable, Sendable {
 
     public var description: String {
         switch self {
-        case .build:   return "Can edit files and run tools"
-        case .plan:    return "Read-only exploration and planning"
-        case .explore: return "Exploration and sub-agent tasks"
-        case .review:  return "Review and check changes"
-        case .custom:  return "Custom agent behavior"
+        case .build:   return "Usa herramientas y puede modificar archivos."
+        case .plan:    return "Explora y prepara un plan de solo lectura."
+        case .explore: return "Investiga y reúne contexto."
+        case .review:  return "Revisa cambios y busca problemas."
+        case .custom:  return "Sigue las instrucciones del agente personalizado."
         }
     }
 

@@ -19,30 +19,8 @@ public struct UnifiedSettingsView: View {
     public var body: some View {
         List {
             Section("Asistente y modelos") {
-                HStack(spacing: OCSpacing.md) {
-                    Image(systemName: runtime.readiness.symbol)
-                        .foregroundColor(runtime.readiness.tone.semanticColor)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(runtime.providerName)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(OCColor.textPrimary)
-                        Text(runtime.runtimeSummaryLine)
-                            .font(OCTypography.meta)
-                            .foregroundColor(OCColor.textSecondary)
-                    }
-                    Spacer()
-                    Text(runtime.readiness.badgeText)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundColor(runtime.readiness.tone.semanticColor)
-                }
-
-                Button {
-                    router.openRuntimeSetup(
-                        track: runtime.isLocal ? .local : .connected,
-                        providerID: runtime.providerID
-                    )
-                } label: {
-                    Label("Elegir cómo responde el asistente", systemImage: "cpu")
+                ChatRuntimeRow(runtime: runtime, styled: false) {
+                    router.openModelSelection(in: store)
                 }
                 .accessibilityIdentifier("settings-change-runtime")
 
@@ -53,7 +31,13 @@ public struct UnifiedSettingsView: View {
                 }
 
                 NavigationLink {
-                    GUSModelDownloadView()
+                    ScrollView {
+                        GUSModelDownloadView()
+                            .padding(OCSpacing.contentMargin)
+                    }
+                    .background(OCColor.bgDeep)
+                    .navigationTitle("Modelos locales")
+                    .navigationBarTitleDisplayMode(.inline)
                 } label: {
                     Label("Modelos locales GUS", systemImage: "arrow.down.circle")
                 }

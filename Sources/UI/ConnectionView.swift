@@ -165,7 +165,7 @@ public struct ConnectionView: View {
                 door(
                     icon: "cloud",
                     title: "Usar un modelo en la nube",
-                    subtitle: "Conecta una cuenta compatible con su clave de acceso."
+                    subtitle: "Elige un proveedor e inicia sesión o usa su clave de acceso."
                 ) {
                     sandboxInitialTrack = .connected
                     showSandboxSheet = true

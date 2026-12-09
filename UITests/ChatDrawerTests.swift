@@ -42,6 +42,56 @@ final class ChatDrawerTests: XCTestCase {
     }
 
     @MainActor
+    func testHistorySearchFindsConversation() throws {
+        #if targetEnvironment(simulator)
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
+        let app = XCUIApplication()
+        app.launchArguments = ["--readme-screenshot=chat"]
+        app.launch()
+
+        let sidebar = app.buttons["chat-open-sidebar"]
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 12))
+        sidebar.tap()
+        let search = app.textFields["sidebar-history-search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["sidebar-conversation-readme-session-1"].exists)
+
+        search.tap()
+        search.typeText("explorar")
+        XCTAssertTrue(app.buttons["sidebar-conversation-readme-session-3"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["sidebar-conversation-readme-session-1"].exists)
+        #else
+        throw XCTSkip("This test runs only on an iPhone simulator.")
+        #endif
+    }
+
+    @MainActor
+    func testChangeProviderFromModelPicker() throws {
+        #if targetEnvironment(simulator)
+        let app = XCUIApplication()
+        app.launchArguments = ["--readme-screenshot=chat"]
+        app.launch()
+
+        let model = app.buttons["chat-model-picker"]
+        XCTAssertTrue(model.waitForExistence(timeout: 12))
+        model.tap()
+        let changeProvider = app.buttons["model-picker-change-provider"]
+        XCTAssertTrue(changeProvider.waitForExistence(timeout: 5))
+        changeProvider.tap()
+
+        let chooseProvider = app.buttons["runtime-choose-provider"]
+        XCTAssertTrue(chooseProvider.waitForExistence(timeout: 5))
+        chooseProvider.tap()
+        let chatGPT = app.buttons["runtime-provider-chatgpt-oauth"]
+        XCTAssertTrue(chatGPT.waitForExistence(timeout: 5))
+        chatGPT.tap()
+        XCTAssertTrue(app.staticTexts["Iniciar sesión con ChatGPT"].waitForExistence(timeout: 5))
+        #else
+        throw XCTSkip("This test runs only on an iOS simulator.")
+        #endif
+    }
+
+    @MainActor
     private func attachScreen(_ app: XCUIApplication, named name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name

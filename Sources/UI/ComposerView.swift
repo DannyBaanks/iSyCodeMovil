@@ -501,10 +501,14 @@ public struct ModelPill: View {
                         .foregroundColor(OCColor.iconPrimary)
                 }
 
-                Text(providerModelLabel)
+                Text("\(model.provider) · \(model.name)")
                     .font(OCTypography.modelPillLabel)
                     .foregroundColor(OCColor.textPrimary)
                     .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundColor(OCColor.iconMuted)
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
@@ -522,19 +526,9 @@ public struct ModelPill: View {
         .buttonStyle(OCInteractiveButtonStyle())
         .frame(minHeight: 44)
         .contentShape(Rectangle())
-    }
-
-    private var providerModelLabel: String {
-        let combined = "\(model.provider) · \(model.name)"
-        if combined.count <= 22 { return combined }
-        // Keep provider identity; middle-truncate the model name.
-        let nameLimit = 22 - model.provider.count - 3
-        if nameLimit >= 2 {
-            let prefix = model.name.prefix(max(1, nameLimit / 2))
-            let suffix = model.name.suffix(max(2, nameLimit / 2))
-            return "\(model.provider) · \(prefix)…\(suffix)"
-        }
-        return model.provider
+        .accessibilityLabel("Proveedor y modelo")
+        .accessibilityValue("\(model.provider), \(model.name)")
+        .accessibilityIdentifier("chat-model-picker")
     }
 }
 
@@ -708,102 +702,126 @@ public struct ModelPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var selectedModel: ModelInfo?
     let models: [ModelInfo]
+    let onChangeProvider: (() -> Void)?
     @State private var searchText = ""
     @State private var reasoningEffort: ReasoningEffort = ReasoningEffortSetting.current
+    @State private var showReasoning = false
 
-    public init(selectedModel: Binding<ModelInfo?>, models: [ModelInfo] = []) {
+    public init(
+        selectedModel: Binding<ModelInfo?>,
+        models: [ModelInfo] = [],
+        onChangeProvider: (() -> Void)? = nil
+    ) {
         self._selectedModel = selectedModel
         self.models = models
+        self.onChangeProvider = onChangeProvider
     }
 
     public var body: some View {
         NavigationStack {
-            Group {
-                if filteredModels.isEmpty {
-                    modelEmptyState
-                } else {
-                    List {
-                        Section {
-                            Picker("Razonamiento", selection: $reasoningEffort) {
+            List {
+                if searchQuery.isEmpty {
+                    Section("En uso") {
+                        if let selectedModel {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(selectedModel.name)
+                                    .font(.headline)
+                                Text(selectedModel.provider)
+                                    .font(.subheadline)
+                                    .foregroundColor(OCColor.textSecondary)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                        if let onChangeProvider {
+                            Button {
+                                onChangeProvider()
+                                dismiss()
+                            } label: {
+                                Label("Cambiar proveedor", systemImage: "arrow.triangle.swap")
+                            }
+                            .accessibilityIdentifier("model-picker-change-provider")
+                        }
+                    }
+                }
+
+                if searchQuery.isEmpty {
+                    Section {
+                        DisclosureGroup(isExpanded: $showReasoning) {
+                            Picker("Esfuerzo de razonamiento", selection: $reasoningEffort) {
                                 ForEach(ReasoningEffort.allCases, id: \.self) { effort in
                                     Text(effort.displayName).tag(effort)
                                 }
                             }
-                            .pickerStyle(.segmented)
-                            Text("Auto no envía ningún ajuste. Bajo, Medio y Alto piden ese esfuerzo al modelo; solo viaja a proveedores que lo aceptan (NVIDIA NIM, OpenAI, OpenRouter y Codex). Aplica en el siguiente mensaje.")
-                                .font(OCTypography.meta)
+                            Text("Se aplica desde el siguiente mensaje con proveedores compatibles. En Automático, el proveedor decide.")
+                                .font(.footnote)
                                 .foregroundColor(OCColor.textSecondary)
-                        } header: {
-                            Text("Razonamiento")
-                                .font(OCTypography.sectionLabel)
-                                .foregroundColor(OCColor.textFaint)
-                                .textCase(nil)
+                        } label: {
+                            LabeledContent("Razonamiento", value: reasoningEffort.displayName)
                         }
-                        ForEach(groupedModels.keys.sorted(), id: \.self) { provider in
-                            Section(header: ProviderHeader(provider: provider)) {
-                                ForEach(groupedModels[provider] ?? []) { model in
-                                    ModelPickerRow(
-                                        model: model,
-                                        isSelected: selectedModel.map { matches($0, model) } ?? false
-                                    ) {
-                                        selectedModel = model
-                                        dismiss()
-                                    }
+                    }
+                }
+
+                if filteredModels.isEmpty {
+                    modelEmptyState
+                        .listRowBackground(Color.clear)
+                } else {
+                    ForEach(orderedProviders, id: \.self) { provider in
+                        Section(header: ProviderHeader(provider: provider)) {
+                            ForEach(groupedModels[provider] ?? []) { model in
+                                ModelPickerRow(
+                                    model: model,
+                                    isSelected: selectedModel.map { matches($0, model) } ?? false
+                                ) {
+                                    selectedModel = model
+                                    dismiss()
                                 }
                             }
                         }
                     }
-                    .listStyle(.insetGrouped)
-                    .scrollContentBackground(.hidden)
                 }
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
             .background(OCColor.bgDeep)
-            .navigationTitle("Modelo")
+            .navigationTitle("Proveedor y modelo")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Buscar modelos")
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Buscar modelo o proveedor")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Listo") { dismiss() }
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
         .onChange(of: reasoningEffort) { ReasoningEffortSetting.current = $0 }
     }
 
-    private var modelEmptyState: some View {
-        VStack(spacing: OCSpacing.lg) {
-            Image(systemName: searchText.isEmpty ? "cpu" : "magnifyingglass")
-                .font(.system(size: 25, weight: .medium))
-                .foregroundColor(IysThemePreferences.active.accent)
-                .frame(width: 54, height: 54)
-                .background(IysThemePreferences.active.accent.opacity(0.12))
-                .clipShape(OCRoundedRect(OCRadius.r14))
+    private var searchQuery: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
-            VStack(spacing: OCSpacing.xs) {
-                Text(searchText.isEmpty ? "Modelo del servidor" : "Sin resultados")
-                    .font(OCTypography.bodyStrong)
-                    .foregroundColor(OCColor.textPrimary)
-                Text(searchText.isEmpty
-                    ? "El host mantiene su modelo predeterminado y no publicó modelos seleccionables."
-                    : "Prueba con otro nombre de modelo o proveedor.")
-                    .font(OCTypography.meta)
-                    .foregroundColor(OCColor.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: 280)
-
-            if searchText.isEmpty {
-                Label("La sesión seguirá usando la configuración del host", systemImage: "info.circle")
-                    .font(OCTypography.controlMono)
-                    .foregroundColor(OCColor.textFaint)
-                    .multilineTextAlignment(.center)
-            }
+    private var orderedProviders: [String] {
+        var providers = groupedModels.keys.sorted()
+        if let active = selectedModel?.provider, let index = providers.firstIndex(of: active) {
+            providers.remove(at: index)
+            providers.insert(active, at: 0)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(OCSpacing.huge)
-        .background(OCColor.bgDeep)
+        return providers
+    }
+
+    private var modelEmptyState: some View {
+        VStack(alignment: .leading, spacing: OCSpacing.sm) {
+            Label(searchQuery.isEmpty ? "Modelo predeterminado" : "Sin resultados",
+                  systemImage: searchQuery.isEmpty ? "cpu" : "magnifyingglass")
+                .font(.headline)
+            Text(searchQuery.isEmpty
+                ? "El proveedor actual elige el modelo disponible para este chat."
+                : "Prueba con otro nombre de modelo o proveedor.")
+                .font(.subheadline)
+                .foregroundColor(OCColor.textSecondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, OCSpacing.md)
     }
 
     private func matches(_ lhs: ModelInfo, _ rhs: ModelInfo) -> Bool {
@@ -820,10 +838,11 @@ public struct ModelPickerSheet: View {
         if let selectedModel, selectedModel.apiModelId != nil, !candidates.contains(where: { matches($0, selectedModel) }) {
             candidates.insert(selectedModel, at: 0)
         }
-        if searchText.isEmpty { return candidates }
+        if searchQuery.isEmpty { return candidates }
         return candidates.filter { model in
-            model.name.localizedCaseInsensitiveContains(searchText) ||
-            model.provider.localizedCaseInsensitiveContains(searchText)
+            model.name.localizedStandardContains(searchQuery) ||
+            model.provider.localizedStandardContains(searchQuery) ||
+            model.apiModelId?.localizedStandardContains(searchQuery) == true
         }
     }
 }
@@ -868,10 +887,10 @@ public struct ModelPickerRow: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.name)
-                        .font(.system(size: 13.5, weight: .medium, design: .default))
+                        .font(.subheadline.weight(.medium))
                         .foregroundColor(OCColor.textPrimary)
 
-                    HStack(spacing: OCSpacing.xs) {
+                    OCFlowLayout(spacing: OCSpacing.xs, lineSpacing: 3) {
                         ForEach(Array(metadataItems.enumerated()), id: \.offset) { _, item in
                             Label(item.0, systemImage: item.1)
                                 .font(OCTypography.metaMono)
@@ -888,11 +907,13 @@ public struct ModelPickerRow: View {
                         .foregroundColor(OCColor.agentBuild)
                 }
             }
+            .frame(minHeight: 44)
             .padding(.vertical, OCSpacing.xs)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowBackground(Color.clear)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .listRowBackground(isSelected ? IysThemePreferences.active.accent.opacity(0.10) : OCColor.bgBase)
         .listRowSeparator(.hidden)
     }
 
@@ -903,7 +924,7 @@ public struct ModelPickerRow: View {
             items.append(("Local", "iphone", OCColor.agentExplore))
         }
         if model.supportsReasoning {
-            items.append(("Reasoning", "brain", OCColor.agentBuild))
+            items.append(("Razonamiento", "brain", OCColor.agentBuild))
         }
         if items.count < 2, let ctx = model.contextWindow {
             items.append(("\(ctx / 1000)k ctx", "text.line", OCColor.textFaint))

@@ -12,6 +12,8 @@ public struct AppShellView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var compactPath = NavigationPath()
     @State private var dragOffset: CGFloat = 0
+    @State private var shouldOpenRemotePairing = false
+    @State private var shouldOpenRuntimeSetup = false
     /// Set after a gesture release so the settle uses a spring carrying that velocity;
     /// the time-based drawer curve is for releases that did not involve a finger.
     @State private var settleAnimation: Animation? = OCMotion.drawer
@@ -30,11 +32,31 @@ public struct AppShellView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(OCColor.bgDeep.ignoresSafeArea())
-        .sheet(isPresented: $router.showRuntimeSetupSheet) {
+        .sheet(isPresented: $sessionState.showModelPicker, onDismiss: {
+            if shouldOpenRuntimeSetup {
+                shouldOpenRuntimeSetup = false
+                router.openRuntimeSetup(for: store.runtimeSnapshot)
+            }
+        }) {
+            ModelPickerSheet(
+                selectedModel: Binding(
+                    get: { sessionState.selectedModel },
+                    set: { if let model = $0 { store.setModel(model) } }
+                ),
+                models: store.availableModels,
+                onChangeProvider: { shouldOpenRuntimeSetup = true }
+            )
+        }
+        .sheet(isPresented: $router.showRuntimeSetupSheet, onDismiss: {
+            if shouldOpenRemotePairing {
+                shouldOpenRemotePairing = false
+                router.showRemotePairingSheet = true
+            }
+        }) {
             RuntimeSetupSheet(
                 initialTrack: router.runtimeSetupInitialTrack,
                 initialProviderID: router.runtimeSetupInitialProviderID,
-                onOpenRemotePairing: { router.showRemotePairingSheet = true }
+                onOpenRemotePairing: { shouldOpenRemotePairing = true }
             )
             .environmentObject(store)
         }

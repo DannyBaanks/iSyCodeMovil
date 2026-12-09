@@ -216,6 +216,20 @@ public final class AppShellRouter: ObservableObject {
         isSidebarOpen = false
     }
 
+    func openModelSelection(in store: WorkbenchStore) {
+        let runtime = store.runtimeSnapshot
+        if store.backendMode != .unconfigured && runtime.readiness.isUsableForChat {
+            store.sessionState.showModelPicker = true
+        } else {
+            openRuntimeSetup(for: runtime)
+        }
+    }
+
+    func openRuntimeSetup(for runtime: RuntimeSelectionSnapshot) {
+        let track: RuntimeSetupTrack = runtime.isLocal && runtime.readiness != .demo ? .local : .connected
+        openRuntimeSetup(track: track, providerID: runtime.providerID)
+    }
+
     public func openRuntimeSetup(track: RuntimeSetupTrack, providerID: String? = nil) {
         runtimeSetupInitialTrack = track
         runtimeSetupInitialProviderID = providerID

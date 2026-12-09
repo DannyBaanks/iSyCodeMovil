@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// The chat composer's "+": one sheet with what used to be a seven-item menu plus the chips
-/// that were always on screen (mode, Flow). Attaching comes first, how the agent works
-/// second, everything else under "Más" — the pattern Muse, Claude and ChatGPT use so the
-/// composer itself stays a text field and a send button.
 struct ComposerOptionsButton: View {
     @ObservedObject var coordinator: MultimodalComposerCoordinator
     @Binding var agentMode: AgentMode
@@ -31,7 +27,7 @@ struct ComposerOptionsButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Opciones: adjuntar, modo y Flow")
+        .accessibilityLabel("Adjuntar y opciones del chat")
         .accessibilityIdentifier("composer-plus-button")
         .sheet(isPresented: $showSheet, onDismiss: {
             let action = pendingAction
@@ -71,11 +67,21 @@ private struct ComposerOptionsSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: OCSpacing.xl) {
-                attachTiles
+                VStack(alignment: .leading, spacing: OCSpacing.sm) {
+                    sectionTitle("Adjuntar")
+                    attachTiles
+                }
 
                 VStack(alignment: .leading, spacing: OCSpacing.md) {
-                    sectionTitle("Cómo trabaja")
+                    sectionTitle("Opciones del chat")
+                    optionRow(title: "Proveedor y modelo", detail: modelName ?? "Elegir", symbol: "cpu") {
+                        pick(onModelTap)
+                    }
+
                     if availableModes.count > 1 {
+                        Text("Modo del agente")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(OCColor.textPrimary)
                         OCFlowLayout(spacing: OCSpacing.sm, lineSpacing: OCSpacing.xs) {
                             ForEach(availableModes.filter { $0 != .custom || agentMode == .custom }) { mode in
                                 Button {
@@ -101,13 +107,16 @@ private struct ComposerOptionsSheet: View {
                                 .accessibilityIdentifier("composer-mode-\(mode.rawValue)")
                             }
                         }
+                        Text(agentMode.description)
+                            .font(.footnote)
+                            .foregroundColor(OCColor.textSecondary)
                     }
                     Toggle(isOn: $flowMode) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Flow")
+                            Text("Confirmaciones automáticas (Flow)")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundColor(OCColor.textPrimary)
-                            Text("Omite las confirmaciones de rutina. Lo sensible sigue preguntando.")
+                            Text("Aprueba acciones de rutina durante el turno. Las acciones sensibles aún requieren permiso.")
                                 .font(.caption)
                                 .foregroundColor(OCColor.textSecondary)
                         }
@@ -117,21 +126,13 @@ private struct ComposerOptionsSheet: View {
                     .animation(reduceMotion ? nil : OCMotion.expoOut(), value: flowMode)
                 }
 
-                optionRow(
-                    title: "Modelo",
-                    detail: modelName ?? "Elegir",
-                    symbol: "cpu"
-                ) {
-                    pick(onModelTap)
-                }
-
                 VStack(alignment: .leading, spacing: 0) {
                     Button {
                         OCHaptics.selection()
                         withAnimation(reduceMotion ? nil : OCMotion.smooth) { showMore.toggle() }
                     } label: {
                         HStack {
-                            sectionTitle("Más")
+                            sectionTitle("Más herramientas")
                             Spacer()
                             Image(systemName: "chevron.down")
                                 .font(.caption.weight(.semibold))
@@ -223,16 +224,18 @@ private struct ComposerOptionsSheet: View {
                     .foregroundColor(OCColor.iconPrimary)
                     .frame(width: 24)
                     .accessibilityHidden(true)
-                Text(title)
-                    .font(.subheadline)
-                    .foregroundColor(OCColor.textPrimary)
-                Spacer(minLength: OCSpacing.sm)
-                if let detail {
-                    Text(detail)
-                        .font(.footnote)
-                        .foregroundColor(OCColor.textSecondary)
-                        .lineLimit(1)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundColor(OCColor.textPrimary)
+                    if let detail {
+                        Text(detail)
+                            .font(.footnote)
+                            .foregroundColor(OCColor.textSecondary)
+                            .lineLimit(2)
+                    }
                 }
+                Spacer(minLength: OCSpacing.sm)
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .foregroundColor(OCColor.iconMuted)

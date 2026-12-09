@@ -3,6 +3,67 @@ import SwiftUI
 import UIKit
 #endif
 
+/// Shows the active provider and model at the points where people look for them.
+struct ChatRuntimeRow: View {
+    let runtime: RuntimeSelectionSnapshot
+    var styled = true
+    let action: () -> Void
+
+    private var summary: String {
+        guard runtime.providerID != nil || runtime.readiness.isUsableForChat else {
+            return "Elige un proveedor o un modelo local."
+        }
+        if let model = runtime.modelName, model != runtime.providerName {
+            return "\(runtime.providerName) · \(model)"
+        }
+        return runtime.providerName
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: OCSpacing.md) {
+                Image(systemName: runtime.isLocal ? "iphone" : runtime.isRemoteHost ? "desktopcomputer" : "cpu")
+                    .font(.body.weight(.medium))
+                    .foregroundColor(IysThemePreferences.active.accent)
+                    .frame(width: 36, height: 36)
+                    .background(OCRoundedRect(OCRadius.r10).fill(OCColor.bgLayer1))
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Proveedor y modelo")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(OCColor.textPrimary)
+                    Text(summary)
+                        .font(.footnote)
+                        .foregroundColor(OCColor.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if runtime.readiness != .ready && runtime.readiness != .demo {
+                        Label(runtime.readiness.badgeText, systemImage: runtime.readiness.symbol)
+                            .font(.caption.weight(.medium))
+                            .foregroundColor(runtime.readiness.tone.semanticColor)
+                    }
+                }
+                Spacer(minLength: OCSpacing.xs)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(OCColor.iconMuted)
+                    .accessibilityHidden(true)
+            }
+            .padding(styled ? OCSpacing.md : 0)
+            .frame(minHeight: 44)
+            .background {
+                if styled {
+                    OCRoundedRect(OCRadius.r14)
+                        .fill(OCColor.bgBase)
+                        .overlay(OCRoundedRect(OCRadius.r14).stroke(OCColor.borderMuted, lineWidth: 1))
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 /// Separates "Local on this iPhone" from "Connected cloud provider" into clear mental models
 /// while persisting the user's chosen provider, key, and model.
 public struct RuntimeSetupSheet: View {
@@ -21,6 +82,7 @@ public struct RuntimeSetupSheet: View {
     @State private var apiKeyDraft = ""
     @State private var savedKeyProviders: Set<String> = []
     @State private var isApplying = false
+    @State private var initializedSelection = false
     @State private var showProviderHelp = false
     @FocusState private var keyFocused: Bool
 
@@ -62,17 +124,21 @@ public struct RuntimeSetupSheet: View {
                 VStack(alignment: .leading, spacing: OCSpacing.xl) {
                     headerSection
                     trackSwitcher
+                        .disabled(isApplying)
                     trackContent
                     secondaryOptionsSection
+                        .disabled(isApplying)
                 }
                 .padding(OCSpacing.contentMargin)
             }
             .background(OCColor.bgDeep.ignoresSafeArea())
-            .navigationTitle("Motor de IA")
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("Proveedor y modelo")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Listo") { dismiss() }
+                    Button("Cerrar") { dismiss() }
+                        .disabled(isApplying)
                         .accessibilityIdentifier("runtime-setup-close")
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -80,13 +146,17 @@ public struct RuntimeSetupSheet: View {
                         Image(systemName: "questionmark.circle")
                     }
                     .accessibilityLabel("Ayuda de proveedores y modelos")
+                    .disabled(isApplying)
                 }
             }
             .sheet(isPresented: $showProviderHelp) {
                 ProviderDirectoryView()
             }
             .task {
-                configureInitialSelection()
+                if !initializedSelection {
+                    configureInitialSelection()
+                    initializedSelection = true
+                }
                 await loadSavedProviderKeys()
             }
             .onChange(of: selectedCloudProviderID) { _ in
@@ -95,56 +165,50 @@ public struct RuntimeSetupSheet: View {
             }
         }
         .presentationDetents([.large])
+        .interactiveDismissDisabled(isApplying)
     }
 
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: OCSpacing.xs) {
-            Text("Elige cómo trabaja el asistente")
-                .font(.system(size: 21, weight: .bold))
-                .foregroundColor(OCColor.textPrimary)
-            Text("Tu selección se guarda y se restaura al abrir la app. Puedes cambiar de motor cuando quieras sin perder tus conversaciones.")
-                .font(.system(size: 14))
-                .foregroundColor(OCColor.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+        Text("¿Dónde quieres que responda el asistente?")
+            .font(.title2.weight(.semibold))
+            .foregroundColor(OCColor.textPrimary)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var trackSwitcher: some View {
-        HStack(spacing: OCSpacing.base) {
-            ForEach(RuntimeSetupTrack.allCases) { item in
-                let isSelected = track == item
-                Button {
-                    track = item
-                    store.sandboxSetupError = nil
-                } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
-                            Image(systemName: item.symbol)
-                                .font(.system(size: 14, weight: .semibold))
-                            Text(item.title)
-                                .font(.system(size: 14, weight: .semibold))
-                        }
-                        .foregroundColor(isSelected ? OCColor.onAccent : OCColor.textPrimary)
-
-                        Text(item.subtitle)
-                            .font(.system(size: 11.5))
-                            .foregroundColor(isSelected ? OCColor.onAccent.opacity(0.85) : OCColor.textSecondary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                    }
-                    .padding(OCSpacing.md)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(isSelected ? IysThemePreferences.active.accent : OCColor.bgBase)
-                    .clipShape(OCRoundedRect(OCRadius.r14))
-                    .overlay(
-                        OCRoundedRect(OCRadius.r14)
-                            .stroke(isSelected ? IysThemePreferences.active.accent : OCColor.borderMuted, lineWidth: 1)
-                    )
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("runtime-track-\(item.rawValue)")
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: OCSpacing.sm) {
+                trackButton(.local)
+                trackButton(.connected)
+            }
+            VStack(spacing: OCSpacing.sm) {
+                trackButton(.local, wrap: true)
+                trackButton(.connected, wrap: true)
             }
         }
+    }
+
+    private func trackButton(_ item: RuntimeSetupTrack, wrap: Bool = false) -> some View {
+        let isSelected = track == item
+        return Button {
+            keyFocused = false
+            track = item
+            store.sandboxSetupError = nil
+        } label: {
+            Label(item == .local ? "En el iPhone" : "En la nube", systemImage: item.symbol)
+                .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: !wrap, vertical: wrap)
+                .foregroundColor(isSelected ? OCColor.onAccent : OCColor.textPrimary)
+                .padding(.horizontal, OCSpacing.sm)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(isSelected ? IysThemePreferences.active.accent : OCColor.bgBase)
+                .clipShape(OCRoundedRect(OCRadius.r12))
+                .overlay(OCRoundedRect(OCRadius.r12).stroke(OCColor.borderMuted, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("runtime-track-\(item.rawValue)")
     }
 
     @ViewBuilder
@@ -159,20 +223,28 @@ public struct RuntimeSetupSheet: View {
 
     private var localTrackCard: some View {
         VStack(alignment: .leading, spacing: OCSpacing.lg) {
-            VStack(alignment: .leading, spacing: OCSpacing.sm) {
-                Label("Local en este iPhone", systemImage: "lock.shield.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(OCColor.success)
-                Text("Privacidad completa y uso sin internet. Descarga un modelo verificado por SHA-256 una sola vez y úsalo en tus conversaciones.")
-                    .font(.system(size: 13.5))
-                    .foregroundColor(OCColor.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(OCSpacing.lg)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .ocCard(radius: OCRadius.r14)
+            Text("Descarga un modelo para chatear sin conexión. El modelo se ejecuta en tu iPhone.")
+                .font(.subheadline)
+                .foregroundColor(OCColor.textSecondary)
 
-            GUSModelDownloadView(manager: gusModelManager)
+            NavigationLink {
+                ScrollView {
+                    GUSModelDownloadView(manager: gusModelManager)
+                        .padding(OCSpacing.contentMargin)
+                }
+                .background(OCColor.bgDeep)
+                .navigationTitle("Modelos locales")
+                .navigationBarTitleDisplayMode(.inline)
+            } label: {
+                setupChoice(
+                    title: gusModelManager.selectedManifest?.modelName ?? "Elegir modelo local",
+                    detail: canStartLocal ? "Modelo descargado" : "Ver catálogo y descargas",
+                    icon: "arrow.down.circle"
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(isApplying)
+            .accessibilityIdentifier("runtime-choose-local-model")
 
             Button {
                 applyLocalRuntime()
@@ -197,7 +269,7 @@ public struct RuntimeSetupSheet: View {
             .accessibilityIdentifier("runtime-use-local-button")
 
             if !canStartLocal && !isApplying {
-                Text("Descarga y selecciona primero un modelo GGUF arriba para activar GUS local.")
+                Text("Descarga y selecciona un modelo para activar GUS local.")
                     .font(.system(size: 12.5))
                     .foregroundColor(OCColor.textFaint)
             }
@@ -206,74 +278,28 @@ public struct RuntimeSetupSheet: View {
                 errorBanner(error)
             }
         }
+        .task { await gusModelManager.refresh() }
     }
 
     private var connectedTrackCard: some View {
         VStack(alignment: .leading, spacing: OCSpacing.lg) {
-            VStack(alignment: .leading, spacing: OCSpacing.sm) {
-                Label("Proveedor conectado", systemImage: "network")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(OCColor.info)
-                Text("Lo que escribas se envía directamente desde tu iPhone al proveedor elegido usando tu API key guardada en el llavero.")
-                    .font(.system(size: 13.5))
-                    .foregroundColor(OCColor.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            NavigationLink {
+                RuntimeProviderPicker(
+                    selection: $selectedCloudProviderID,
+                    savedKeyProviders: savedKeyProviders,
+                    chatGPTSignedIn: chatgptOAuth.isSignedIn
+                )
+            } label: {
+                setupChoice(title: selectedCloudProvider.name, detail: "Proveedor en la nube", icon: "cloud")
             }
-            .padding(OCSpacing.lg)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .ocCard(radius: OCRadius.r14)
+            .buttonStyle(.plain)
+            .disabled(isApplying)
+            .accessibilityHint("Ver los proveedores disponibles y cambiar de proveedor")
+            .accessibilityIdentifier("runtime-choose-provider")
 
-            VStack(alignment: .leading, spacing: OCSpacing.sm) {
-                Text("PROVEEDOR")
-                    .font(OCTypography.sectionLabel)
-                    .foregroundColor(OCColor.textFaint)
-
-                ForEach(SandboxModelProvider.all) { provider in
-                    let isSelected = selectedCloudProviderID == provider.id
-                    let hasSaved = provider.id == "chatgpt-oauth" ? chatgptOAuth.isSignedIn : savedKeyProviders.contains(provider.id)
-                    Button {
-                        selectedCloudProviderID = provider.id
-                    } label: {
-                        HStack(spacing: OCSpacing.md) {
-                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size: 18))
-                                .foregroundColor(isSelected ? IysThemePreferences.active.accent : OCColor.iconMuted)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 6) {
-                                    Text(provider.name)
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .foregroundColor(OCColor.textPrimary)
-                                    if hasSaved {
-                                        Text("Clave guardada")
-                                            .font(.system(size: 11, weight: .semibold))
-                                            .foregroundColor(OCColor.success)
-                                            .padding(.horizontal, 7)
-                                            .padding(.vertical, 2)
-                                            .background(Capsule().fill(OCColor.success.opacity(0.14)))
-                                    }
-                                }
-                                Text(provider.description)
-                                    .font(.system(size: 12.5))
-                                    .foregroundColor(OCColor.textSecondary)
-                                    .multilineTextAlignment(.leading)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(OCSpacing.md)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(isSelected ? IysThemePreferences.active.accent.opacity(0.10) : OCColor.bgBase)
-                        .clipShape(OCRoundedRect(OCRadius.r12))
-                        .overlay(
-                            OCRoundedRect(OCRadius.r12)
-                                .stroke(isSelected ? IysThemePreferences.active.accent : OCColor.borderMuted, lineWidth: 1)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("runtime-provider-\(provider.id)")
-                }
-            }
+            Text("Los mensajes se envían al proveedor que elijas.")
+                .font(.footnote)
+                .foregroundColor(OCColor.textSecondary)
 
             if selectedCloudProviderID == "gemini" {
                 HStack(alignment: .top, spacing: 8) {
@@ -291,8 +317,8 @@ public struct RuntimeSetupSheet: View {
 
             if selectedCloudProviderID == "chatgpt-oauth" {
                 VStack(alignment: .leading, spacing: OCSpacing.sm) {
-                    Text("INICIO DE SESIÓN CHATGPT OAUTH")
-                        .font(OCTypography.sectionLabel)
+                    Text("Iniciar sesión con ChatGPT")
+                        .font(.headline)
                         .foregroundColor(OCColor.textFaint)
 
                     if let code = chatgptOAuth.userCode {
@@ -326,7 +352,7 @@ public struct RuntimeSetupSheet: View {
                         }
                         .buttonStyle(.borderedProminent)
                     } else {
-                        Label("Suscripción ChatGPT conectada. Pulsa continuar para activar.", systemImage: "checkmark.seal.fill")
+                        Label("Sesión de ChatGPT iniciada.", systemImage: "checkmark.seal.fill")
                             .font(.system(size: 13))
                             .foregroundColor(OCColor.success)
                     }
@@ -339,21 +365,22 @@ public struct RuntimeSetupSheet: View {
                 .ocCard(radius: OCRadius.r12)
             } else {
                 VStack(alignment: .leading, spacing: OCSpacing.sm) {
-                    Text("API KEY DE \(selectedCloudProvider.name.uppercased())")
-                        .font(OCTypography.sectionLabel)
-                        .foregroundColor(OCColor.textFaint)
-
-                    SecureField(
-                        hasSavedKeyForSelected
-                            ? "Clave guardada en Keychain (pega otra para reemplazar)"
-                            : selectedCloudProvider.keyPlaceholder,
-                        text: $apiKeyDraft
-                    )
+                    Text("Clave de acceso")
+                        .font(.headline)
+                    if hasSavedKeyForSelected {
+                        Label("Clave guardada", systemImage: "checkmark.circle")
+                            .font(.subheadline)
+                            .foregroundColor(OCColor.success)
+                    }
+                    SecureField(hasSavedKeyForSelected ? "Reemplazar clave (opcional)" : selectedCloudProvider.keyPlaceholder,
+                                text: $apiKeyDraft)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .font(.system(size: 14, design: .monospaced))
                     .foregroundColor(OCColor.textPrimary)
                     .focused($keyFocused)
+                    .disabled(isApplying)
+                    .accessibilityLabel("Clave de \(selectedCloudProvider.name)")
                     .padding(OCSpacing.md)
                     .background(OCColor.bgBase)
                     .clipShape(OCRoundedRect(OCRadius.r12))
@@ -378,8 +405,8 @@ public struct RuntimeSetupSheet: View {
                     Text(isApplying
                         ? "Verificando conexión…"
                         : (hasSavedKeyForSelected && apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            ? "Continuar con \(selectedCloudProvider.name)"
-                            : "Guardar clave y activar"))
+                            ? "Usar \(selectedCloudProvider.name)"
+                            : "Guardar clave y usar proveedor"))
                         .font(.system(size: 15, weight: .semibold))
                     Spacer()
                     Image(systemName: "checkmark.circle.fill")
@@ -400,10 +427,36 @@ public struct RuntimeSetupSheet: View {
         }
     }
 
+    private func setupChoice(title: String, detail: String, icon: String) -> some View {
+        HStack(spacing: OCSpacing.md) {
+            Image(systemName: icon)
+                .font(.title3)
+                .foregroundColor(IysThemePreferences.active.accent)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.headline)
+                    .foregroundColor(OCColor.textPrimary)
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundColor(OCColor.textSecondary)
+            }
+            Spacer(minLength: OCSpacing.xs)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundColor(OCColor.iconMuted)
+                .accessibilityHidden(true)
+        }
+        .padding(OCSpacing.md)
+        .frame(minHeight: 44)
+        .ocCard(radius: OCRadius.r12)
+        .contentShape(Rectangle())
+    }
+
     private var secondaryOptionsSection: some View {
         VStack(alignment: .leading, spacing: OCSpacing.sm) {
-            Text("OTRAS OPCIONES")
-                .font(OCTypography.sectionLabel)
+            Text("Otras formas de empezar")
+                .font(.subheadline.weight(.semibold))
                 .foregroundColor(OCColor.textFaint)
 
             Button {
@@ -511,11 +564,12 @@ public struct RuntimeSetupSheet: View {
 
     private func applyConnectedProvider() {
         keyFocused = false
+        let providerID = selectedCloudProviderID
         let typed = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         isApplying = true
         Task {
             let started = await store.startSandbox(
-                providerID: selectedCloudProviderID,
+                providerID: providerID,
                 apiKey: typed.isEmpty ? nil : typed
             )
             if started {
@@ -542,5 +596,78 @@ public struct RuntimeSetupSheet: View {
                     : store.connectionStatus
             }
         }
+    }
+}
+
+
+private struct RuntimeProviderPicker: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var selection: String
+    let savedKeyProviders: Set<String>
+    let chatGPTSignedIn: Bool
+
+    var body: some View {
+        List {
+            let ready = SandboxModelProvider.all.filter { hasAccess($0) }
+            let available = SandboxModelProvider.all.filter { !hasAccess($0) }
+            if !ready.isEmpty {
+                Section("Con acceso guardado") {
+                    ForEach(ready, content: providerRow)
+                }
+            }
+            if !available.isEmpty {
+                Section("Disponibles") {
+                    ForEach(available, content: providerRow)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(OCColor.bgDeep)
+        .navigationTitle("Proveedores en la nube")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func hasAccess(_ provider: SandboxModelProvider) -> Bool {
+        provider.id == "chatgpt-oauth" ? chatGPTSignedIn : savedKeyProviders.contains(provider.id)
+    }
+
+    private func providerRow(_ provider: SandboxModelProvider) -> some View {
+        let selected = selection == provider.id
+        let usesAccount = provider.id == "chatgpt-oauth"
+        let status = usesAccount
+            ? (hasAccess(provider) ? "Sesión iniciada" : "Inicia sesión con tu cuenta")
+            : (hasAccess(provider) ? "Clave guardada" : "Requiere una clave de API")
+
+        return Button {
+            selection = provider.id
+            dismiss()
+        } label: {
+            HStack(spacing: OCSpacing.md) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(provider.name)
+                        .font(.headline)
+                        .foregroundColor(OCColor.textPrimary)
+                    Text(provider.description)
+                        .font(.subheadline)
+                        .foregroundColor(OCColor.textSecondary)
+                    Text(status)
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(hasAccess(provider) ? OCColor.success : OCColor.textSecondary)
+                }
+                Spacer(minLength: OCSpacing.xs)
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(IysThemePreferences.active.accent)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(minHeight: 44)
+            .padding(.vertical, OCSpacing.xs)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("runtime-provider-\(provider.id)")
     }
 }

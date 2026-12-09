@@ -3,6 +3,7 @@ import SwiftUI
 public struct ActiveSessionView: View {
     @EnvironmentObject private var sessionState: ActiveSessionState
     @EnvironmentObject private var store: WorkbenchStore
+    @EnvironmentObject private var router: AppShellRouter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showDisconnectConfirm = false
     @State private var showSandboxPanel = false
@@ -27,7 +28,8 @@ public struct ActiveSessionView: View {
         if store.backendMode == .remote && store.connectionHealth == .disconnected { return "Sin conexión" }
         if sessionState.isProcessing { return "Trabajando" }
         if store.backendMode == .native {
-            return store.sandboxUsesLiveModel ? "En este iPhone" : "Guion de demo"
+            if !store.sandboxUsesLiveModel { return "Guion de demo" }
+            return store.runtimeSnapshot.isLocal ? "En este iPhone" : "En la nube"
         }
         return "En pausa"
     }
@@ -162,6 +164,7 @@ public struct ActiveSessionView: View {
                             .contentShape(Rectangle())
                     }
                     .accessibilityLabel("Abrir barra lateral")
+                    .accessibilityIdentifier("chat-open-sidebar")
                 } else {
                     // RootView intercambia vistas por estado (no hay push), asi que
                     // la salida de la sesion es explicita: currentSession = nil.
@@ -194,7 +197,7 @@ public struct ActiveSessionView: View {
                 HStack(spacing: OCSpacing.xs) {
                     if onOpenSidebar != nil {
                         Button {
-                            Task { _ = await store.openOrCreateConversation(preferNew: true) }
+                            router.openNewConversation()
                         } label: {
                             Image(systemName: "square.and.pencil")
                                 .font(.system(size: 16, weight: .medium))
@@ -256,12 +259,6 @@ public struct ActiveSessionView: View {
         .toolbarColorScheme(nil, for: .navigationBar)
         .sheet(isPresented: $sessionState.showAgentPicker) {
             AgentPickerSheet(selectedMode: $sessionState.agentMode, availableModes: availableModesForPicker)
-        }
-        .sheet(isPresented: $sessionState.showModelPicker) {
-            ModelPickerSheet(selectedModel: Binding(
-                get: { sessionState.selectedModel },
-                set: { if let model = $0 { store.setModel(model) } }
-            ), models: store.availableModels)
         }
         .sheet(isPresented: $showSandboxPanel) {
             SandboxPanelView()

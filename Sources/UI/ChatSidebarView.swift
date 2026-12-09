@@ -10,9 +10,9 @@ public struct ChatSidebarView: View {
     let onClose: () -> Void
 
     @State private var sessionToRename: Session?
-    @State private var historyExpanded = false
+    @State private var historyQuery = ""
+    @FocusState private var historySearchFocused: Bool
     @State private var toolsExpanded = false
-    @State private var renameText = ""
     @State private var sessionToDelete: Session?
     @State private var showDeleteConfirm = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -35,22 +35,30 @@ public struct ChatSidebarView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: OCSpacing.md) {
-                    DisclosureGroup(isExpanded: $historyExpanded) {
-                        conversationsSection
-                    } label: {
-                        Label("Conversaciones", systemImage: "bubble.left.and.bubble.right")
-                            .font(.headline)
-                            .frame(minHeight: 44)
-                    }
-                    .padding(.horizontal, OCSpacing.lg)
-                    .accessibilityIdentifier("sidebar-history")
+                    conversationsSection
+                        .accessibilityIdentifier("sidebar-history")
+
+                    Divider()
+                        .padding(.horizontal, OCSpacing.lg)
 
                     destinationsSection
                 }
                 .padding(.bottom, OCSpacing.lg)
             }
+            .scrollDismissesKeyboard(.interactively)
             .refreshable { await store.refreshConversations() }
 
+            if !historySearchFocused {
+                Divider()
+                VStack(spacing: 0) {
+                    actionRow(title: "Proveedor y modelo", symbol: "cpu", tint: OCColor.iconPrimary) {
+                        router.openModelSelection(in: store)
+                    }
+                    destinationButton(.connections, title: "Conexiones", subtitle: nil)
+                    destinationButton(.settings, title: "Ajustes", subtitle: nil)
+                }
+                .padding(.horizontal, OCSpacing.sm)
+            }
         }
         .frame(maxHeight: .infinity)
         .background(OCColor.bgBase.ignoresSafeArea())
@@ -114,16 +122,53 @@ public struct ChatSidebarView: View {
     }
 
     private var conversationsSection: some View {
-        LazyVStack(alignment: .leading, spacing: 4) {
-            if store.sessions.isEmpty {
-                Text("Aún no hay conversaciones. Toca «Nueva conversación» para empezar.")
-                    .font(OCTypography.rowSecondary)
-                    .foregroundColor(OCColor.textFaint)
-                    .fixedSize(horizontal: false, vertical: true)
+        let query = historyQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = store.sessions.filter { query.isEmpty || $0.title.localizedStandardContains(query) }
+
+        return LazyVStack(alignment: .leading, spacing: OCSpacing.xs) {
+            Text("Conversaciones")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, OCSpacing.lg)
+
+            if !store.sessions.isEmpty {
+                HStack(spacing: OCSpacing.sm) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundColor(OCColor.iconMuted)
+                        .accessibilityHidden(true)
+                    TextField("Buscar conversaciones", text: $historyQuery)
+                        .font(.subheadline)
+                        .focused($historySearchFocused)
+                        .submitLabel(.search)
+                        .onSubmit { historySearchFocused = false }
+                        .accessibilityIdentifier("sidebar-history-search")
+                    if !historyQuery.isEmpty {
+                        Button {
+                            historyQuery = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(OCColor.iconMuted)
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Borrar búsqueda")
+                    }
+                }
+                .padding(.leading, OCSpacing.md)
+                .padding(.trailing, historyQuery.isEmpty ? OCSpacing.md : 0)
+                .frame(minHeight: 44)
+                .ocCard(radius: OCRadius.r12, background: OCColor.bgLayer1)
+                .padding(.horizontal, OCSpacing.lg)
+            }
+
+            if matches.isEmpty {
+                Text(query.isEmpty ? "Tus conversaciones aparecerán aquí." : "No hay conversaciones con ese nombre.")
+                    .font(.footnote)
+                    .foregroundColor(OCColor.textSecondary)
                     .padding(.horizontal, OCSpacing.lg)
                     .padding(.vertical, OCSpacing.sm)
             } else {
-                ForEach(store.sessions) { session in
+                ForEach(matches) { session in
                     conversationRow(session)
                 }
             }
@@ -162,17 +207,19 @@ public struct ChatSidebarView: View {
             }
             .padding(.horizontal, OCSpacing.md)
             .padding(.vertical, 9)
+            .frame(minHeight: 44)
             .background(isActive ? IysThemePreferences.active.accent.opacity(0.14) : Color.clear)
             .clipShape(OCRoundedRect(OCRadius.r10))
             .animation(reduceMotion ? nil : OCMotion.softOut(0.18), value: isActive)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+        .accessibilityIdentifier("sidebar-conversation-\(session.id)")
         .padding(.horizontal, OCSpacing.sm)
         .contextMenu {
             if store.supportsSessionManagement {
                 Button("Renombrar") {
-                    renameText = session.title
                     sessionToRename = session
                 }
                 Button("Eliminar", role: .destructive) {
@@ -212,12 +259,6 @@ public struct ChatSidebarView: View {
             actionRow(title: "Actividad", symbol: "clock", tint: OCColor.iconPrimary) {
                 router.showActivitySheet = true
             }
-            destinationButton(.connections, title: "Conexiones", subtitle: nil)
-            actionRow(title: "Modelos", symbol: "cpu", tint: OCColor.iconPrimary) {
-                let runtime = store.runtimeSnapshot
-                router.openRuntimeSetup(track: runtime.isLocal ? .local : .connected, providerID: runtime.providerID)
-            }
-            destinationButton(.settings, title: "Ajustes", subtitle: nil)
         }
         .padding(.horizontal, OCSpacing.sm)
     }
@@ -334,7 +375,6 @@ public struct ChatLandingView: View {
     @EnvironmentObject private var sessionState: ActiveSessionState
     private var landingAttachments: Binding<[Attachment]> { sessionState.attachments(for: .landing) }
     @EnvironmentObject private var store: WorkbenchStore
-    @EnvironmentObject private var assistant: AssistantStore
     @EnvironmentObject private var router: AppShellRouter
     @ObservedObject private var contractStore = AgentContractStore.shared
     @ObservedObject private var isymcpStore = ISyMCPStore.shared
@@ -364,11 +404,11 @@ public struct ChatLandingView: View {
                         activeAgentBanner(activeAgent)
                     }
 
+                    if router.landingDraft.isEmpty { suggestedPromptsSection }
+
                     conversationActions
 
                     if showTools { compactSystemStatusCard(runtime: runtime) }
-
-                    if router.landingDraft.isEmpty { suggestedPromptsSection }
                 }
                 .padding(.horizontal, OCSpacing.contentMargin)
                 .padding(.top, OCSpacing.md)
@@ -463,26 +503,26 @@ public struct ChatLandingView: View {
     private func heroHeader(runtime: RuntimeSelectionSnapshot) -> some View {
         VStack(alignment: .leading, spacing: OCSpacing.sm) {
             Text("Nueva conversación")
-                .font(.title2.weight(.bold))
+                .font(.largeTitle.weight(.bold))
                 .foregroundColor(OCColor.textPrimary)
                 .accessibilityAddTraits(.isHeader)
 
-            OCFlowLayout(spacing: 8, lineSpacing: 8) {
-                assistantPill(runtime: runtime)
-                if let link = store.sandboxLink {
-                    Button {
-                        router.showSandboxExplanationSheet = true
-                    } label: {
-                        Label(link.projectName, systemImage: "shippingbox.fill")
-                            .font(.caption.weight(.medium))
-                            .foregroundColor(OCColor.agentBuild)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(OCColor.agentBuildSoft)
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(OCInteractiveButtonStyle())
+            ChatRuntimeRow(runtime: runtime, action: openModelSelection)
+                .accessibilityIdentifier("chat-assistant-selector")
+
+            if let link = store.sandboxLink {
+                Button {
+                    router.showSandboxExplanationSheet = true
+                } label: {
+                    Label(link.projectName, systemImage: "shippingbox.fill")
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(OCColor.agentBuild)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(OCColor.agentBuildSoft)
+                        .clipShape(Capsule())
                 }
+                .buttonStyle(OCInteractiveButtonStyle())
             }
         }
     }
@@ -708,16 +748,20 @@ public struct ChatLandingView: View {
 
     private var suggestedPrompts: [(icon: String, tint: Color, text: String)] {
         [
-            ("envelope.fill", OCColor.info, "Revisa mis últimos correos de Gmail"),
-            ("calendar", OCColor.warning, "¿Qué eventos tengo hoy en mi agenda?"),
+            ("pencil.line", OCColor.agentBuild, "Ayúdame a redactar un mensaje"),
+            ("lightbulb", OCColor.warning, "Dame ideas para organizar mi semana"),
             store.sandboxLink != nil
-                ? ("folder.fill", OCColor.agentBuild, "Explora el proyecto del sandbox y dime qué hace")
-                : ("iphone", OCColor.success, "Revisa el estado de mi iPhone y qué hay en pantalla")
+                ? ("folder", OCColor.info, "Explícame qué hace este proyecto")
+                : ("text.alignleft", OCColor.info, "Ayúdame a resumir un texto")
         ]
     }
 
     private var suggestedPromptsSection: some View {
         VStack(alignment: .leading, spacing: OCSpacing.sm) {
+            Text("Ideas para empezar")
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(OCColor.textSecondary)
+                .accessibilityAddTraits(.isHeader)
             ForEach(suggestedPrompts, id: \.text) { item in
                 Button {
                     router.landingDraft = item.text
@@ -737,6 +781,7 @@ public struct ChatLandingView: View {
                     .padding(.horizontal, OCSpacing.md)
                     .padding(.vertical, 10)
                     .frame(minHeight: 44)
+                    .ocCard(radius: OCRadius.r12, background: OCColor.bgBase)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -745,50 +790,9 @@ public struct ChatLandingView: View {
         }
     }
 
-    private func assistantPill(runtime: RuntimeSelectionSnapshot) -> some View {
-        let label: String
-        if !runtime.readiness.isUsableForChat {
-            label = "Configurar asistente"
-        } else if assistant.developerMode, let model = runtime.modelName, !model.isEmpty {
-            label = "Asistente · \(runtime.providerName) · \(model)"
-        } else {
-            label = "Asistente · \(runtime.providerName)"
-        }
-
-        return Button {
-            router.openRuntimeSetup(track: runtime.isLocal ? .local : .connected, providerID: runtime.providerID)
-        } label: {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(runtime.readiness.isUsableForChat ? OCColor.success : OCColor.warning)
-                    .frame(width: 7, height: 7)
-                Text(label)
-                    .font(.footnote.weight(.medium))
-                    .foregroundColor(OCColor.textSecondary)
-                    .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundColor(OCColor.textFaint)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(OCColor.bgBase)
-            .clipShape(Capsule())
-            .overlay(
-                Group {
-                    if runtime.readiness.isUsableForChat {
-                        Capsule()
-                            .stroke(IysThemePreferences.active.accentGradient, lineWidth: 1)
-                            .opacity(0.32)
-                    } else {
-                        Capsule()
-                            .stroke(OCColor.borderMuted, lineWidth: 1)
-                    }
-                }
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("chat-assistant-selector")
+    private func openModelSelection() {
+        isInputFocused = false
+        router.openModelSelection(in: store)
     }
 
     private var composerBar: some View {
@@ -817,20 +821,16 @@ public struct ChatLandingView: View {
             }
 
             HStack(alignment: .bottom, spacing: OCSpacing.xs) {
-                // Same "+" sheet as inside a chat. The model picker only exists in a chat, so
-                // here "Modelo" opens the engine setup.
                 ComposerOptionsButton(
                     coordinator: mediaCoordinator,
                     agentMode: $store.sessionState.agentMode,
                     flowMode: $store.sessionState.flowMode,
                     availableModes: AgentMode.allCases,
                     modelName: runtime.modelName ?? runtime.providerName,
-                    onModelTap: {
-                        router.openRuntimeSetup(track: runtime.isLocal ? .local : .connected, providerID: runtime.providerID)
-                    }
+                    onModelTap: openModelSelection
                 )
 
-                TextField("Pregunta lo que quieras…", text: $router.landingDraft, axis: .vertical)
+                TextField("Escribe tu mensaje…", text: $router.landingDraft, axis: .vertical)
                     .focused($isInputFocused)
                     .lineLimit(1...6)
                     .font(.subheadline)
@@ -858,10 +858,11 @@ public struct ChatLandingView: View {
                                     : AnyShapeStyle(OCColor.bgLayer2)
                             )
                         )
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSend || sending)
-                .padding(4)
                 .fixedSize(horizontal: true, vertical: false)
                 .accessibilityLabel("Enviar")
                 .accessibilityIdentifier("chat-landing-send")
