@@ -22,3 +22,9 @@ documented_local_evidence = [
   'docs/GUS_LOCAL_IPHONE12_PREFLIGHT.md:/home/danny',
   'docs/superpowers/plans/2026-09-27-iphone-sandbox-capability-fabric.md:/home/danny',
   'docs/superpowers/plans/2026-09-27-iphone-sandbox-capability-fabric.md:/home/danny/development/isyco',]
+
+[[secret_fixture]]
+rule = "SECRET_001"
+path = "Bridge/test/sandbox.test.mjs"
+value = "gho_from_gh_cli_0000000000"
+
