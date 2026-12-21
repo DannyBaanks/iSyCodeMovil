@@ -17,8 +17,33 @@ public struct UnifiedSettingsView: View {
     private var googleState: GoogleConnectionState { assistant.googleConnectionState }
 
     public var body: some View {
+        // Ordered like the Claude and ChatGPT settings: account, models, personalization,
+        // connected apps, permissions, and the technical options last.
         List {
-            Section("Asistente y modelos") {
+            Section("Cuenta") {
+                HStack {
+                    Image(systemName: googleState.symbol)
+                        .foregroundColor(googleState.tone.semanticColor)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(googleState.badgeText)
+                            .font(.system(size: 14.5, weight: .semibold))
+                        if let email = assistant.email {
+                            Text(email)
+                                .font(OCTypography.meta)
+                                .foregroundColor(OCColor.textSecondary)
+                        }
+                    }
+                }
+
+                Button {
+                    router.showGoogleOAuthSetupSheet = true
+                } label: {
+                    Label("Conectar o cambiar tu cuenta de Google", systemImage: "person.crop.circle.badge.checkmark")
+                }
+                .accessibilityIdentifier("settings-google-oauth")
+            }
+
+            Section("Modelos") {
                 HStack(spacing: OCSpacing.md) {
                     Image(systemName: runtime.readiness.symbol)
                         .foregroundColor(runtime.readiness.tone.semanticColor)
@@ -42,47 +67,44 @@ public struct UnifiedSettingsView: View {
                         providerID: runtime.providerID
                     )
                 } label: {
-                    Label("Elegir cómo responde el asistente", systemImage: "cpu")
+                    Label("Elegir el modelo que responde", systemImage: "sparkles")
                 }
                 .accessibilityIdentifier("settings-change-runtime")
 
                 NavigationLink {
                     APIKeysView()
                 } label: {
-                    Label("Servicios y claves de acceso", systemImage: "key.fill")
+                    Label("Claves de servicios", systemImage: "key")
                 }
 
                 NavigationLink {
                     GUSModelDownloadView()
                 } label: {
-                    Label("Modelos locales GUS", systemImage: "arrow.down.circle")
+                    Label("Modelos en este iPhone", systemImage: "arrow.down.circle")
                 }
             }
 
-            Section("Cuenta de Google") {
-                HStack {
-                    Image(systemName: googleState.symbol)
-                        .foregroundColor(googleState.tone.semanticColor)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(googleState.badgeText)
-                            .font(.system(size: 14.5, weight: .semibold))
-                        if let email = assistant.email {
-                            Text(email)
-                                .font(OCTypography.meta)
-                                .foregroundColor(OCColor.textSecondary)
-                        }
-                    }
+            Section("Personalización") {
+                Button {
+                    showLegacySettingsSheet = true
+                } label: {
+                    Label("Tema, apariencia y carpeta de trabajo", systemImage: "paintbrush")
                 }
 
                 Button {
-                    router.showGoogleOAuthSetupSheet = true
+                    router.openGoogle(subtab: .memory)
                 } label: {
-                    Label("Configurar acceso a Google", systemImage: "person.crop.circle.badge.checkmark")
+                    Label("Lo que recuerdo de ti", systemImage: "books.vertical")
                 }
-                .accessibilityIdentifier("settings-google-oauth")
             }
 
-            Section("Tu computadora") {
+            Section("Apps conectadas") {
+                Button {
+                    router.openGoogle()
+                } label: {
+                    Label("Gmail, Calendar, Drive y más", systemImage: "envelope")
+                }
+
                 MobileHostPairingSection()
                     .environmentObject(hostStore)
                     .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
@@ -91,27 +113,21 @@ public struct UnifiedSettingsView: View {
                 Button {
                     router.showRemotePairingSheet = true
                 } label: {
-                    Label("Conectar por enlace (OpenCode / Codex / Grok)", systemImage: "link")
+                    Label("Conectar Codex, Grok u OpenCode con un enlace", systemImage: "link")
                 }
             }
 
-            Section("Espacio de trabajo y permisos") {
+            Section("Permisos y avisos") {
                 NavigationLink {
                     NativeCapabilitySettingsView()
                 } label: {
-                    Label("Capacidades nativas del iPhone", systemImage: "iphone.gen3.radiowaves.left.and.right")
-                }
-
-                Button {
-                    showLegacySettingsSheet = true
-                } label: {
-                    Label("Carpeta autorizada, tema y apariencia", systemImage: "folder.badge.gearshape")
+                    Label("Qué puede usar en tu iPhone", systemImage: "iphone")
                 }
 
                 Button {
                     showAssistantOptionsSheet = true
                 } label: {
-                    Label("Monitor de PC, notificaciones y opciones", systemImage: "bell.badge")
+                    Label("Notificaciones y avisos de tu computadora", systemImage: "bell")
                 }
             }
 
@@ -123,8 +139,8 @@ public struct UnifiedSettingsView: View {
                     set: { store.setMailboxWatcherEnabled($0) }
                 )) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Vigilante del buzón [GUS]")
-                        Text("GUS revisa el buzón [GUS] en Gmail mientras la app está viva y ejecuta las tareas pendientes. El buzón es la fuente de verdad; las notificaciones solo avisan. Apagado por defecto.")
+                        Text("Hacer tareas que te mandas por correo")
+                        Text("Mientras la app está abierta, revisa en Gmail la etiqueta [GUS] y hace las tareas que dejes ahí. Apagado de inicio.")
                             .font(OCTypography.meta)
                             .foregroundColor(OCColor.textSecondary)
                     }

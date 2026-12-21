@@ -51,6 +51,8 @@ extension Color {
 // MARK: - App Themes
 
 public enum IysTheme: String, CaseIterable, Identifiable {
+    /// Default: black-and-white chrome like the Claude and ChatGPT apps; color is kept for states.
+    case sobrio
     case console
     case premium
 
@@ -58,6 +60,7 @@ public enum IysTheme: String, CaseIterable, Identifiable {
 
     public var title: String {
         switch self {
+        case .sobrio: return "Sobrio"
         case .console: return "ISyCode"
         case .premium: return "Violeta"
         }
@@ -65,6 +68,7 @@ public enum IysTheme: String, CaseIterable, Identifiable {
 
     public var subtitle: String {
         switch self {
+        case .sobrio: return "Blanco y negro. El color solo marca estados."
         case .console: return "Noche índigo. Acento coral."
         case .premium: return "La misma noche, acento violeta."
         }
@@ -72,6 +76,7 @@ public enum IysTheme: String, CaseIterable, Identifiable {
 
     public var accent: Color {
         switch self {
+        case .sobrio: return .iys(dark: "ECECEC", light: "1A1A1A")
         case .console: return .iys(dark: "FF7891", light: "AD2045")
         case .premium: return .iys(dark: "BD91FF", light: "7137B5")
         }
@@ -79,6 +84,14 @@ public enum IysTheme: String, CaseIterable, Identifiable {
 
     public var accentGradientStops: [Gradient.Stop] {
         switch self {
+        case .sobrio:
+            return [
+                Gradient.Stop(color: .iys(dark: "F5F5F5", light: "2A2A2A"), location: 0.00),
+                Gradient.Stop(color: .iys(dark: "F0F0F0", light: "222222"), location: 0.25),
+                Gradient.Stop(color: accent, location: 0.50),
+                Gradient.Stop(color: .iys(dark: "E0E0E0", light: "141414"), location: 0.75),
+                Gradient.Stop(color: .iys(dark: "D6D6D6", light: "0D0D0D"), location: 1.00)
+            ]
         case .console:
             return [
                 Gradient.Stop(color: .iys(dark: "FF6B7F", light: "E84A66"), location: 0.00),
@@ -108,6 +121,7 @@ public enum IysTheme: String, CaseIterable, Identifiable {
 
     public var userSurface: Color {
         switch self {
+        case .sobrio: return .iys(dark: "FFFFFF", light: "000000", darkOpacity: 0.09, lightOpacity: 0.055)
         case .console: return .iys(dark: "E94560", light: "D12F4E", darkOpacity: 0.16, lightOpacity: 0.10)
         case .premium: return .iys(dark: "9B5DE5", light: "7A3FC7", darkOpacity: 0.18, lightOpacity: 0.10)
         }
@@ -115,6 +129,7 @@ public enum IysTheme: String, CaseIterable, Identifiable {
 
     public var assistantSurface: Color {
         switch self {
+        case .sobrio: return .iys(dark: "262626", light: "F4F4F4")
         case .console: return .iys(dark: "242433", light: "EFEDF5")
         case .premium: return .iys(dark: "2A2438", light: "F1ECF8")
         }
@@ -122,6 +137,7 @@ public enum IysTheme: String, CaseIterable, Identifiable {
 
     public var background: Color {
         switch self {
+        case .sobrio: return .iys(dark: "151515", light: "FFFFFF")
         case .console: return .iys(dark: "12121C", light: "F6F5FA")
         case .premium: return .iys(dark: "14141F", light: "F7F5FB")
         }
@@ -129,6 +145,7 @@ public enum IysTheme: String, CaseIterable, Identifiable {
 
     public var base: Color {
         switch self {
+        case .sobrio: return .iys(dark: "1E1E1E", light: "FFFFFF")
         case .console: return .iys(dark: "1A1A2E", light: "FFFFFF")
         case .premium: return .iys(dark: "1C1A2E", light: "FFFFFF")
         }
@@ -136,6 +153,7 @@ public enum IysTheme: String, CaseIterable, Identifiable {
 
     public var layer: Color {
         switch self {
+        case .sobrio: return .iys(dark: "272727", light: "F4F4F4")
         case .console: return .iys(dark: "222236", light: "EFEDF5")
         case .premium: return .iys(dark: "262433", light: "F1ECF8")
         }
@@ -143,6 +161,7 @@ public enum IysTheme: String, CaseIterable, Identifiable {
 
     public var secondaryLayer: Color {
         switch self {
+        case .sobrio: return .iys(dark: "303030", light: "EAEAEA")
         case .console: return .iys(dark: "2C2C42", light: "E6E3EF")
         case .premium: return .iys(dark: "312A44", light: "E9E2F4")
         }
@@ -150,6 +169,7 @@ public enum IysTheme: String, CaseIterable, Identifiable {
 
     public var border: Color {
         switch self {
+        case .sobrio: return .iys(dark: "FFFFFF", light: "000000", darkOpacity: 0.14, lightOpacity: 0.10)
         case .console: return .iys(dark: "9AA3AD", light: "505A6B", darkOpacity: 0.28, lightOpacity: 0.22)
         case .premium: return .iys(dark: "9B5DE5", light: "7A3FC7", darkOpacity: 0.28, lightOpacity: 0.22)
         }
@@ -164,7 +184,7 @@ public enum IysThemePreferences {
     public static let pendingKey = "iyscode.theme.pending"
 
     public static var active: IysTheme {
-        get { UserDefaults.standard.string(forKey: activeKey).flatMap(IysTheme.init(rawValue:)) ?? .console }
+        get { UserDefaults.standard.string(forKey: activeKey).flatMap(IysTheme.init(rawValue:)) ?? .sobrio }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: activeKey) }
     }
 
@@ -406,10 +426,10 @@ public enum AgentMode: String, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .build: return "Construir"
-        case .plan: return "Plan"
-        case .explore: return "Explorar"
-        case .review: return "Revisar"
+        case .build: return "Hacer cambios"
+        case .plan: return "Solo planear"
+        case .explore: return "Solo explorar"
+        case .review: return "Solo revisar"
         case .custom: return "Personalizado"
         }
     }
@@ -448,11 +468,11 @@ public enum AgentMode: String, CaseIterable, Identifiable, Sendable {
 
     public var description: String {
         switch self {
-        case .build:   return "Can edit files and run tools"
-        case .plan:    return "Read-only exploration and planning"
-        case .explore: return "Exploration and sub-agent tasks"
-        case .review:  return "Review and check changes"
-        case .custom:  return "Custom agent behavior"
+        case .build:   return "Puede editar archivos y usar herramientas"
+        case .plan:    return "Lee y propone un plan, sin cambiar nada"
+        case .explore: return "Busca y lee para entender el proyecto"
+        case .review:  return "Revisa los cambios y señala problemas"
+        case .custom:  return "Comportamiento definido por tu agente"
         }
     }
 

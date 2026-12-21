@@ -107,6 +107,16 @@ struct RootView: View {
                     assistant.prepareReadmeScreenshot("assistant")
                     store.hasCompletedOnboarding = true
                     router.openHome()
+                case "sidebar":
+                    assistant.prepareReadmeScreenshot("assistant")
+                    store.prepareReadmeScreenshot("projects")
+                    store.hasCompletedOnboarding = true
+                    router.openHome()
+                    router.isSidebarOpen = true
+                case "settings":
+                    assistant.prepareReadmeScreenshot("assistant")
+                    store.hasCompletedOnboarding = true
+                    router.openSettings()
                 case "assistant-memory":
                     assistant.prepareReadmeScreenshot("assistant-memory")
                     store.hasCompletedOnboarding = true

@@ -332,7 +332,7 @@ jobs:
           sleep 4
           xcrun simctl io "$UDID" screenshot docs/screenshots/connect.png
           sips -Z 1600 docs/screenshots/connect.png
-          for SCENE in projects chat; do
+          for SCENE in projects chat sidebar settings; do
             xcrun simctl terminate "$UDID" dev.iyscode.movil || true
             xcrun simctl launch "$UDID" dev.iyscode.movil "--readme-screenshot=$SCENE"
             sleep 3

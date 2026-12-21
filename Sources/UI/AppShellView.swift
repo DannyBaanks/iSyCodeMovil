@@ -59,6 +59,12 @@ public struct AppShellView: View {
         .sheet(isPresented: $router.showSecretVaultSheet) {
             SecretVaultSheet()
         }
+        .sheet(isPresented: $router.showGUSHelpSheet) {
+            GUSContextualSheet()
+                .environmentObject(router)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .openLearnActionSheet)) { _ in
             router.openLearnAction()
         }

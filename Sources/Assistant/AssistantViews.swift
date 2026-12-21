@@ -499,11 +499,11 @@ public struct AssistantMemorySectionView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 CardBox {
-                    TitleText("Memoria de GUS")
-                    Muted("Lo que guardas se ordena en carpetas de tres niveles. Al preguntar, GUS recorre solo la rama que viene al caso: tarda un poco más, pero acierta más, sobre todo con modelos pequeños.")
+                    TitleText("Lo que recuerdo de ti")
+                    Muted("Lo que me pides recordar, ordenado por temas. Lo uso solo cuando viene al caso, y puedes borrar cualquier nota.")
                     HStack {
                         Image(systemName: "magnifyingglass").foregroundColor(OCColor.textFaint)
-                        TextField("Buscar (tolera errores: \"calndario\", \"swft\")", text: $query)
+                        TextField("Buscar en lo que recuerdo", text: $query)
                             .onSubmit { remember(query) }
                         if !query.isEmpty {
                             Button { remember(query); query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(OCColor.textFaint) }
@@ -524,12 +524,12 @@ public struct AssistantMemorySectionView: View {
                         }
                     }
                     HStack(spacing: 6) {
-                        Pill(title: "Carpetas", symbol: "folder", selected: !graphView) { graphView = false }
-                        Pill(title: "Grafo", symbol: "point.3.connected.trianglepath.dotted", selected: graphView) { graphView = true }
+                        Pill(title: "Lista", symbol: "list.bullet", selected: !graphView) { graphView = false }
+                        Pill(title: "Mapa", symbol: "point.3.connected.trianglepath.dotted", selected: graphView) { graphView = true }
                     }
                 }
                 if store.memory.isEmpty {
-                    CardBox { Muted("Todavía no hay notas. Guarda la primera abajo, o pídele a GUS que recuerde algo.") }
+                    CardBox { Muted("Todavía no hay nada guardado. Escribe una nota abajo, o pídeme en el chat que recuerde algo.") }
                 } else if graphView {
                     SemanticGraphCard(nodes: matches, requestedFocusId: $focusedGraphNodeId)
                 } else {
@@ -541,7 +541,9 @@ public struct AssistantMemorySectionView: View {
                     }
                 }
                 SaveMemoryCard()
-                RetrievalProbe()
+                // A tool to see which notes the model would pick: useful while building, not
+                // something a person needs day to day.
+                if store.developerMode { RetrievalProbe() }
             }
             .padding(OCSpacing.contentMargin)
         }
@@ -621,7 +623,7 @@ private struct MemoryNodeRow: View {
         .padding(.leading, 14)
         .confirmationDialog("¿Borrar esta nota?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Borrar", role: .destructive) { store.deleteMemory(node) }
-        } message: { Text("GUS dejará de usarla. No se puede deshacer.") }
+        } message: { Text("Dejaré de usarla. No se puede deshacer.") }
     }
 }
 

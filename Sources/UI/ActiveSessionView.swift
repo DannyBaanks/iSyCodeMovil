@@ -87,7 +87,7 @@ public struct ActiveSessionView: View {
                 SandboxStatusBar(link: link) { showSandboxPanel = true }
             }
             if store.backendMode == .native && !store.sandboxUsesLiveModel {
-                Text("Esto es el guion de demo, no un modelo remoto. Puedes elegir NVIDIA, xAI, OpenAI, Gemini u OpenRouter desde Proveedores.")
+                Text("Estás en modo demo: las respuestas son de ejemplo. Toca el nombre del modelo arriba para usar uno real.")
                     .font(.footnote)
                     .foregroundColor(OCColor.warning)
                     .fixedSize(horizontal: false, vertical: true)
@@ -178,15 +178,16 @@ public struct ActiveSessionView: View {
                 }
             }
 
-            // El titulo va al centro: en el lado izquierdo se aplastaba contra
-            // los botones y se cortaba en pantallas angostas.
+            // The model sits in the middle, like Claude and ChatGPT: it is the one place to
+            // see and change it. The status line only appears when it asks for attention.
             ToolbarItem(placement: .principal) {
-                SessionNavTitle(
-                    title: sessionState.currentSession?.title ?? "Sesión",
-                    subtitle: sessionState.currentProject?.name ?? "Proyecto",
-                    status: sessionStatusLabel,
+                ModelTitleButton(
+                    title: ModelDisplayName.short(sessionState.selectedModel?.name) ?? "Elige un modelo",
+                    status: sessionStatusTint == nil ? nil : sessionStatusLabel,
                     statusTint: sessionStatusTint
-                )
+                ) {
+                    sessionState.showModelPicker = true
+                }
                 .frame(maxWidth: 240)
             }
             
@@ -221,6 +222,12 @@ public struct ActiveSessionView: View {
                     // Un solo menú en vez de dos íconos sueltos: cambiar de vista es
                     // poco frecuente y desconectar no debe estar a un toque al lado del título.
                     Menu {
+                        // What used to crowd the header (conversation, project, where it runs)
+                        // lives here now, one tap away.
+                        Section {
+                            Text(sessionState.currentSession?.title ?? "Conversación")
+                            Text("\(sessionState.currentProject?.name ?? "Sin proyecto") · \(sessionStatusLabel)")
+                        }
                         if availableSurfaces.count > 1 {
                             Section("Vista") {
                                 ForEach(availableSurfaces) { surface in
