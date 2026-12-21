@@ -503,10 +503,15 @@ public struct ChatLandingView: View {
             }
             .scrollDismissesKeyboard(.interactively)
 
-            if router.landingDraft.isEmpty && landingAttachments.wrappedValue.isEmpty {
-                suggestedPromptsSection
-                    .padding(.bottom, OCSpacing.sm)
-            }
+            // The chips fade out while typing but keep their space: removing them moved the
+            // text box under the finger on the first letter and broke typing.
+            let showsSuggestions = router.landingDraft.isEmpty && landingAttachments.wrappedValue.isEmpty
+            suggestedPromptsSection
+                .padding(.bottom, OCSpacing.sm)
+                .opacity(showsSuggestions ? 1 : 0)
+                .allowsHitTesting(showsSuggestions)
+                .accessibilityHidden(!showsSuggestions)
+                .animation(reduceMotion ? nil : OCMotion.softOut(0.18), value: showsSuggestions)
 
             composerBar
         }
