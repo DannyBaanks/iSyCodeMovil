@@ -1,20 +1,24 @@
 import SwiftUI
 
-/// ChatGPT/Claude-style sidebar drawer: new chat at top, conversations one by one,
-/// and navigation to Google, Projects, Connections and Settings at the bottom.
+/// ChatGPT/Claude-style sidebar drawer: search and new chat at the top, your agents,
+/// conversations grouped by day, and everything else behind your account row at the bottom.
 public struct ChatSidebarView: View {
     @EnvironmentObject private var store: WorkbenchStore
     @EnvironmentObject private var sessionState: ActiveSessionState
     @EnvironmentObject private var router: AppShellRouter
+    @ObservedObject private var contractStore = AgentContractStore.shared
     let showsCloseButton: Bool
     let onClose: () -> Void
 
     @State private var sessionToRename: Session?
-    @State private var historyExpanded = false
-    @State private var toolsExpanded = false
     @State private var renameText = ""
     @State private var sessionToDelete: Session?
     @State private var showDeleteConfirm = false
+    @State private var searchText = ""
+    @State private var showMoreSheet = false
+    /// A destination picked in the "Más" sheet runs after the sheet closes, so the
+    /// sheet and the drawer don't try to dismiss at the same time.
+    @State private var pendingMoreAction: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(showsCloseButton: Bool = false, onClose: @escaping () -> Void = {}) {
@@ -29,28 +33,21 @@ public struct ChatSidebarView: View {
                 .padding(.top, OCSpacing.md)
                 .padding(.bottom, OCSpacing.sm)
 
-            newConversationButton
-                .padding(.horizontal, OCSpacing.lg)
-                .padding(.bottom, OCSpacing.md)
-
             ScrollView {
-                VStack(alignment: .leading, spacing: OCSpacing.md) {
-                    DisclosureGroup(isExpanded: $historyExpanded) {
-                        conversationsSection
-                    } label: {
-                        Label("Conversaciones", systemImage: "bubble.left.and.bubble.right")
-                            .font(.headline)
-                            .frame(minHeight: 44)
+                VStack(alignment: .leading, spacing: OCSpacing.xs) {
+                    if searchText.isEmpty {
+                        agentsSection
                     }
-                    .padding(.horizontal, OCSpacing.lg)
-                    .accessibilityIdentifier("sidebar-history")
-
-                    destinationsSection
+                    conversationsSection
                 }
                 .padding(.bottom, OCSpacing.lg)
             }
             .refreshable { await store.refreshConversations() }
 
+            Divider().overlay(OCColor.borderMuted)
+            accountRow
+                .padding(.horizontal, OCSpacing.sm)
+                .padding(.vertical, OCSpacing.xs)
         }
         .frame(maxHeight: .infinity)
         .background(OCColor.bgBase.ignoresSafeArea())
@@ -58,6 +55,23 @@ public struct ChatSidebarView: View {
             SidebarRenameSessionSheet(initialTitle: session.title) { newTitle in
                 Task { await store.renameSession(session, title: newTitle) }
             }
+        }
+        .sheet(isPresented: $showMoreSheet, onDismiss: {
+            let action = pendingMoreAction
+            pendingMoreAction = nil
+            if let action {
+                action()
+                onClose()
+            }
+        }) {
+            SidebarMoreSheet { action in
+                pendingMoreAction = action
+                showMoreSheet = false
+            }
+            .environmentObject(store)
+            .environmentObject(router)
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
         .alert("Eliminar conversación", isPresented: $showDeleteConfirm, presenting: sessionToDelete) { session in
             Button("Eliminar", role: .destructive) {
@@ -69,19 +83,59 @@ public struct ChatSidebarView: View {
         }
     }
 
+    // MARK: Header: search, new chat, close
+
     private var header: some View {
-        HStack {
-            Text("ISyCode")
-                .font(.system(.callout, design: .rounded, weight: .heavy))
-                .accessibilityAddTraits(.isHeader)
-                .foregroundColor(OCColor.textPrimary)
-            Spacer()
+        HStack(spacing: OCSpacing.xs) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.subheadline)
+                    .foregroundColor(OCColor.textFaint)
+                    .accessibilityHidden(true)
+                TextField("Buscar", text: $searchText)
+                    .font(.subheadline)
+                    .foregroundColor(OCColor.textPrimary)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .accessibilityIdentifier("sidebar-search")
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundColor(OCColor.textFaint)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Borrar búsqueda")
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(minHeight: 38)
+            .background(OCColor.bgLayer1)
+            .clipShape(OCRoundedRect(OCRadius.r10))
+
+            Button {
+                OCHaptics.selection()
+                router.openNewConversation()
+                onClose()
+            } label: {
+                Image(systemName: "square.and.pencil")
+                    .font(.body.weight(.medium))
+                    .foregroundColor(OCColor.iconPrimary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Nueva conversación")
+            .accessibilityIdentifier("sidebar-new-conversation")
+
             if showsCloseButton {
                 Button(action: onClose) {
                     Image(systemName: "xmark")
                         .font(.subheadline.weight(.semibold))
                         .foregroundColor(OCColor.textSecondary)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 36, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -90,44 +144,127 @@ public struct ChatSidebarView: View {
         }
     }
 
-    private var newConversationButton: some View {
-        Button {
-            OCHaptics.selection()
-            router.openNewConversation()
-            onClose()
-        } label: {
-            HStack(spacing: OCSpacing.sm) {
-                Image(systemName: "plus.bubble.fill")
-                    .font(.subheadline.weight(.semibold))
-                Text("Nueva conversación")
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
+    // MARK: Agents, like pinned GPTs
+
+    private var agentsSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(contractStore.agents.prefix(3))) { agent in
+                Button {
+                    OCHaptics.selection()
+                    // An agent that still needs its permissions approved opens in Mis agentes,
+                    // where that review lives; the rest start a chat right away.
+                    if agent.localApprovalGrantedAt == nil && !agent.requiredScopes.isEmpty {
+                        router.openMyAgents()
+                    } else {
+                        contractStore.activeAgentForSession = agent
+                        router.openNewConversation()
+                    }
+                    onClose()
+                } label: {
+                    sidebarRow(title: agent.name) {
+                        Image(systemName: agent.icon)
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(Color(hex: agent.accentHex))
+                            .frame(width: 26, height: 26)
+                            .background(OCRoundedRect(OCRadius.r8).fill(Color(hex: agent.accentHex).opacity(0.14)))
+                    }
+                }
+                .buttonStyle(.plain)
             }
-            .foregroundColor(OCColor.onAccent)
-            .padding(.horizontal, OCSpacing.md)
-            .frame(minHeight: 44)
-            .background(IysThemePreferences.active.accent.gradient)
-            .clipShape(OCRoundedRect(OCRadius.r12))
+
+            Button {
+                OCHaptics.selection()
+                router.openMyAgents()
+                onClose()
+            } label: {
+                sidebarRow(title: "Mis agentes", isMuted: true, isActive: router.activeDestination == .myAgents) {
+                    Image(systemName: "square.grid.2x2")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(OCColor.iconMuted)
+                        .frame(width: 26, height: 26)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("sidebar-dest-myAgents")
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("sidebar-new-conversation")
+        .padding(.horizontal, OCSpacing.sm)
+    }
+
+    private func sidebarRow<Icon: View>(title: String, isMuted: Bool = false, isActive: Bool = false, @ViewBuilder icon: () -> Icon) -> some View {
+        HStack(spacing: OCSpacing.md) {
+            icon().accessibilityHidden(true)
+            Text(title)
+                .font(.subheadline.weight(isActive ? .semibold : .regular))
+                .foregroundColor(isMuted ? OCColor.textSecondary : OCColor.textPrimary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, OCSpacing.sm)
+        .frame(minHeight: 44)
+        .background(isActive ? OCColor.bgLayer1 : Color.clear)
+        .clipShape(OCRoundedRect(OCRadius.r10))
+        .contentShape(Rectangle())
+    }
+
+    // MARK: Conversations, open and grouped by day
+
+    private var filteredSessions: [Session] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sorted = store.sessions.sorted { $0.timestamp > $1.timestamp }
+        guard !query.isEmpty else { return sorted }
+        return sorted.filter { $0.title.localizedCaseInsensitiveContains(query) }
+    }
+
+    private var groupedSessions: [(title: String, sessions: [Session])] {
+        let calendar = Calendar.current
+        let now = Date()
+        let startOfToday = calendar.startOfDay(for: now)
+        let startOfYesterday = calendar.date(byAdding: .day, value: -1, to: startOfToday) ?? startOfToday
+        let startOfWeek = calendar.date(byAdding: .day, value: -7, to: startOfToday) ?? startOfToday
+        var today: [Session] = [], yesterday: [Session] = [], week: [Session] = [], older: [Session] = []
+        for session in filteredSessions {
+            if session.timestamp >= startOfToday { today.append(session) }
+            else if session.timestamp >= startOfYesterday { yesterday.append(session) }
+            else if session.timestamp >= startOfWeek { week.append(session) }
+            else { older.append(session) }
+        }
+        return [("Hoy", today), ("Ayer", yesterday), ("Últimos 7 días", week), ("Anteriores", older)]
+            .filter { !$0.1.isEmpty }
+            .map { (title: $0.0, sessions: $0.1) }
     }
 
     private var conversationsSection: some View {
-        LazyVStack(alignment: .leading, spacing: 4) {
+        LazyVStack(alignment: .leading, spacing: 2) {
             if store.sessions.isEmpty {
-                Text("Aún no hay conversaciones. Toca «Nueva conversación» para empezar.")
+                Text("Aún no hay conversaciones. Toca el lápiz de arriba para empezar una.")
                     .font(OCTypography.rowSecondary)
                     .foregroundColor(OCColor.textFaint)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, OCSpacing.lg)
-                    .padding(.vertical, OCSpacing.sm)
+                    .padding(.vertical, OCSpacing.md)
+            } else if filteredSessions.isEmpty {
+                Text("Ninguna conversación tiene «\(searchText)» en el título.")
+                    .font(OCTypography.rowSecondary)
+                    .foregroundColor(OCColor.textFaint)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, OCSpacing.lg)
+                    .padding(.vertical, OCSpacing.md)
             } else {
-                ForEach(store.sessions) { session in
-                    conversationRow(session)
+                ForEach(groupedSessions, id: \.title) { group in
+                    Text(group.title)
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(OCColor.textFaint)
+                        .padding(.horizontal, OCSpacing.lg)
+                        .padding(.top, OCSpacing.md)
+                        .padding(.bottom, 2)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(group.sessions) { session in
+                        conversationRow(session)
+                    }
                 }
             }
         }
+        .accessibilityIdentifier("sidebar-history")
     }
 
     private func conversationRow(_ session: Session) -> some View {
@@ -141,34 +278,29 @@ public struct ChatSidebarView: View {
             }
         } label: {
             HStack(spacing: OCSpacing.sm) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(session.title)
-                        .font(.subheadline.weight(isActive ? .semibold : .medium))
-                        .foregroundColor(OCColor.textPrimary)
-                        .lineLimit(1)
-                    Text(session.timestamp, style: .relative)
-                        .environment(\.locale, Locale(identifier: "es"))
-                        .font(.caption2)
-                        .foregroundColor(OCColor.textFaint)
-                }
+                Text(session.title)
+                    .font(.subheadline.weight(isActive ? .medium : .regular))
+                    .foregroundColor(OCColor.textPrimary)
+                    .lineLimit(1)
                 Spacer(minLength: 4)
                 // Several conversations can work at once: show which ones are busy.
                 if store.runningSessionIDs.contains(session.id) {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(IysThemePreferences.active.accent)
+                        .tint(OCColor.textSecondary)
                         .accessibilityLabel("Trabajando")
                 }
             }
             .padding(.horizontal, OCSpacing.md)
-            .padding(.vertical, 9)
-            .background(isActive ? IysThemePreferences.active.accent.opacity(0.14) : Color.clear)
+            .frame(minHeight: 40)
+            .background(isActive ? OCColor.bgLayer1 : Color.clear)
             .clipShape(OCRoundedRect(OCRadius.r10))
             .animation(reduceMotion ? nil : OCMotion.softOut(0.18), value: isActive)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .padding(.horizontal, OCSpacing.sm)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
         .contextMenu {
             if store.supportsSessionManagement {
                 Button("Renombrar") {
@@ -183,114 +315,96 @@ public struct ChatSidebarView: View {
         }
     }
 
-    private var destinationsSection: some View {
-        VStack(spacing: 2) {
-            destinationButton(.myAgents, title: "Mis agentes", subtitle: nil)
-            destinationButton(.builder, title: "Crear agente", subtitle: nil)
+    // MARK: Account row: everything that isn't a conversation lives behind it
 
-            DisclosureGroup(isExpanded: $toolsExpanded) {
-                actionRow(title: "Flujos grabados", symbol: "record.circle", tint: OCColor.iconPrimary) {
-                    router.openLearnAction()
-                }
-                actionRow(title: "Llavero", symbol: "key", tint: OCColor.iconPrimary) {
-                    router.openSecretVault()
-                }
-                destinationButton(.browser, title: "Navegador", subtitle: nil)
-                destinationButton(.projects, title: "Proyectos", subtitle: nil)
-                destinationButton(.google, title: "Google Workspace", subtitle: nil)
-            } label: {
-                Label("Herramientas", systemImage: "wrench.and.screwdriver")
-                    .font(.subheadline.weight(.medium))
-                    .frame(minHeight: 44)
-            }
-            .padding(.horizontal, OCSpacing.md)
-            .accessibilityIdentifier("sidebar-tools")
-
-            actionRow(title: "Memoria", symbol: "books.vertical", tint: OCColor.iconPrimary) {
-                router.openGoogle(subtab: .memory)
-            }
-            actionRow(title: "Actividad", symbol: "clock", tint: OCColor.iconPrimary) {
-                router.showActivitySheet = true
-            }
-            destinationButton(.connections, title: "Conexiones", subtitle: nil)
-            actionRow(title: "Modelos", symbol: "cpu", tint: OCColor.iconPrimary) {
-                let runtime = store.runtimeSnapshot
-                router.openRuntimeSetup(track: runtime.isLocal ? .local : .connected, providerID: runtime.providerID)
-            }
-            destinationButton(.settings, title: "Ajustes", subtitle: nil)
-        }
-        .padding(.horizontal, OCSpacing.sm)
-    }
-
-    private func destinationButton(_ destination: AppShellDestination, title: String, subtitle: String?) -> some View {
-        let isActive = router.activeDestination == destination && (destination != .google || router.googleSubtab == .google)
-        return Button {
+    private var accountRow: some View {
+        Button {
             OCHaptics.selection()
-            switch destination {
-            case .chat: router.openConversations()
-            case .builder: router.openBuilder()
-            case .myAgents: router.openMyAgents()
-            case .browser: router.openBrowser()
-            case .google: router.openGoogle()
-            case .projects: router.openProjects()
-            case .connections: router.openConnections()
-            case .settings: router.openSettings()
-            }
-            onClose()
+            showMoreSheet = true
         } label: {
             HStack(spacing: OCSpacing.md) {
-                Image(systemName: destination.symbol)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundColor(isActive ? IysThemePreferences.active.accent : OCColor.iconPrimary)
-                    .frame(width: 24)
+                Image(systemName: "person.crop.circle.fill")
+                    .font(.title2)
+                    .foregroundColor(OCColor.iconPrimary)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .font(.subheadline.weight(isActive ? .semibold : .medium))
+                    Text("Tu cuenta")
+                        .font(.subheadline.weight(.medium))
                         .foregroundColor(OCColor.textPrimary)
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(.caption2)
-                            .foregroundColor(OCColor.textFaint)
+                    Text("Ajustes, Google, memoria y más")
+                        .font(.caption)
+                        .foregroundColor(OCColor.textFaint)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "ellipsis")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(OCColor.iconMuted)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, OCSpacing.sm)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Tu cuenta: ajustes, Google, memoria y más")
+        .accessibilityIdentifier("sidebar-account")
+    }
+}
+
+/// Everything that used to be a row in the sidebar, grouped so the sidebar itself
+/// only holds conversations. Nothing was removed: each row opens the same screen as before.
+private struct SidebarMoreSheet: View {
+    @EnvironmentObject private var store: WorkbenchStore
+    @EnvironmentObject private var router: AppShellRouter
+    let choose: (@escaping () -> Void) -> Void
+
+    var body: some View {
+        let runtime = store.runtimeSnapshot
+        return NavigationStack {
+            List {
+                Section {
+                    row("Ajustes", symbol: "gearshape", id: "settings") { router in router.openSettings() }
+                    row("Modelos y claves", symbol: "sparkles", id: "models") { router in
+                        router.openRuntimeSetup(track: runtime.isLocal ? .local : .connected, providerID: runtime.providerID)
                     }
                 }
-                Spacer()
+                Section("Tus apps") {
+                    row("Google", symbol: "person.crop.circle.badge.checkmark", id: "google") { router in router.openGoogle() }
+                    row("Lo que recuerdo de ti", symbol: "books.vertical", id: "memory") { router in router.openGoogle(subtab: .memory) }
+                    row("Tu computadora y conexiones", symbol: "desktopcomputer", id: "connections") { router in router.openConnections() }
+                    row("Proyectos", symbol: "folder", id: "projects") { router in router.openProjects() }
+                }
+                Section("Herramientas") {
+                    row("Ayuda para usar la app", symbol: "questionmark.circle", id: "help") { router in router.showGUSHelpSheet = true }
+                    row("Crear un agente", symbol: "hammer", id: "builder") { router in router.openBuilder() }
+                    row("Enseñarle una acción", symbol: "record.circle", id: "learn") { router in router.openLearnAction() }
+                    row("Contraseñas guardadas", symbol: "key", id: "vault") { router in router.openSecretVault() }
+                    row("Navegador", symbol: "safari", id: "browser") { router in router.openBrowser() }
+                    row("Actividad reciente", symbol: "clock", id: "activity") { router in router.showActivitySheet = true }
+                }
             }
-            .padding(.horizontal, OCSpacing.md)
-            .padding(.vertical, 9)
-            .frame(minHeight: 44)
-            .background(isActive ? IysThemePreferences.active.accent.opacity(0.12) : Color.clear)
-            .clipShape(OCRoundedRect(OCRadius.r10))
-            .animation(reduceMotion ? nil : OCMotion.softOut(0.18), value: isActive)
-            .contentShape(Rectangle())
+            .navigationTitle("Tu cuenta")
+            .navigationBarTitleDisplayMode(.inline)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isActive ? .isSelected : [])
-        .accessibilityIdentifier("sidebar-dest-\(destination.rawValue)")
     }
 
-    /// A row for an action that opens a sheet (not a destination), same size as the others.
-    private func actionRow(title: String, symbol: String, tint: Color, action: @escaping () -> Void) -> some View {
+    /// The router is captured when the row is tapped: the action runs after this sheet
+    /// has closed, when its environment is no longer around.
+    private func row(_ title: String, symbol: String, id: String, action: @escaping (AppShellRouter) -> Void) -> some View {
         Button {
             OCHaptics.light()
-            action()
-            onClose()
+            let router = self.router
+            choose { action(router) }
         } label: {
-            HStack(spacing: OCSpacing.md) {
-                Image(systemName: symbol)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundColor(tint)
-                    .frame(width: 24)
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundColor(OCColor.textPrimary)
-                Spacer()
+            Label {
+                Text(title).foregroundColor(OCColor.textPrimary)
+            } icon: {
+                Image(systemName: symbol).foregroundColor(OCColor.iconPrimary)
             }
-            .padding(.horizontal, OCSpacing.md)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .frame(minHeight: 36)
         }
-        .buttonStyle(.plain)
+        .accessibilityIdentifier("sidebar-more-\(id)")
     }
 }
 
@@ -327,8 +441,8 @@ private struct SidebarRenameSessionSheet: View {
     }
 }
 
-/// Modern 2026 Home Screen: highlights the 3 core actions (Conversar, Construir, Mis agentes),
-/// compact expandable system state, GUS contextual advisor, and quick prompt composer (Section 5).
+/// The empty chat, like Claude and ChatGPT: a greeting, the model in the title, a few
+/// suggestions above the text box. Tools, agents and settings live in the sidebar.
 public struct ChatLandingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var sessionState: ActiveSessionState
@@ -341,12 +455,9 @@ public struct ChatLandingView: View {
     @ObservedObject private var loopback = LoopbackDeviceSession.shared
     @State private var showStartError = false
     @State private var sending = false
-    @State private var showSystemDetails = false
-    @State private var showGUSAssistant = false
     @State private var hasAnimatedEntrance = false
     @StateObject private var mediaCoordinator = MultimodalComposerCoordinator()
     @FocusState private var isInputFocused: Bool
-    @State private var showTools = false
     let onOpenSidebar: () -> Void
 
     public init(onOpenSidebar: @escaping () -> Void) {
@@ -357,20 +468,17 @@ public struct ChatLandingView: View {
         let runtime = store.runtimeSnapshot
         return VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: OCSpacing.lg) {
-                    heroHeader(runtime: runtime)
-
+                VStack(spacing: OCSpacing.lg) {
                     if let activeAgent = contractStore.activeAgentForSession {
                         activeAgentBanner(activeAgent)
+                            .padding(.horizontal, OCSpacing.contentMargin)
                     }
-
-                    conversationActions
-
-                    if showTools { compactSystemStatusCard(runtime: runtime) }
-
-                    if router.landingDraft.isEmpty { suggestedPromptsSection }
+                    Spacer(minLength: 0)
+                    greeting(runtime: runtime)
+                    Spacer(minLength: 0)
                 }
-                .padding(.horizontal, OCSpacing.contentMargin)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 420)
                 .padding(.top, OCSpacing.md)
                 .padding(.bottom, OCSpacing.lg)
                 .opacity(hasAnimatedEntrance || reduceMotion ? 1 : 0)
@@ -395,6 +503,11 @@ public struct ChatLandingView: View {
             }
             .scrollDismissesKeyboard(.interactively)
 
+            if router.landingDraft.isEmpty && landingAttachments.wrappedValue.isEmpty {
+                suggestedPromptsSection
+                    .padding(.bottom, OCSpacing.sm)
+            }
+
             composerBar
         }
         .background(OCColor.bgDeep.ignoresSafeArea())
@@ -412,39 +525,16 @@ public struct ChatLandingView: View {
                 .accessibilityLabel("Abrir barra lateral")
                 .accessibilityIdentifier("chat-open-sidebar")
             }
-            ToolbarItem(placement: .navigationBarTrailing) {
-                HStack(spacing: 4) {
-                    Button {
-                        OCHaptics.light()
-                        showGUSAssistant = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "sparkles")
-                                .font(.footnote.weight(.bold))
-                            Text("GUS")
-                                .font(.caption.weight(.semibold))
-                        }
-                        .foregroundStyle(IysThemePreferences.active.accentGradient)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(OCColor.agentBuildSoft))
-                        .overlay(Capsule().stroke(OCColor.agentBuildBorder, lineWidth: 1))
-                    }
-                    .buttonStyle(OCInteractiveButtonStyle())
-                    .accessibilityLabel("Abrir asistente GUS")
-                    .accessibilityIdentifier("landing-gus-button")
-
-                    Button {
-                        router.openSettings()
-                    } label: {
-                        Image(systemName: "gearshape")
-                            .font(.callout.weight(.medium))
-                            .foregroundColor(OCColor.iconPrimary)
-                            .frame(width: 36, height: 36)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Ajustes")
+            // The model, in the middle, is the one place to see and change it.
+            ToolbarItem(placement: .principal) {
+                ModelTitleButton(
+                    title: landingModelTitle(runtime: runtime),
+                    status: runtime.readiness.isUsableForChat ? nil : "Toca para elegir uno",
+                    statusTint: runtime.readiness.isUsableForChat ? nil : OCColor.warning
+                ) {
+                    router.openRuntimeSetup(track: runtime.isLocal ? .local : .connected, providerID: runtime.providerID)
                 }
+                .accessibilityIdentifier("chat-assistant-selector")
             }
         }
         .alert("No se pudo abrir la conversación", isPresented: $showStartError) {
@@ -452,40 +542,66 @@ public struct ChatLandingView: View {
         } message: {
             Text("Tu mensaje sigue en el compositor. Revisa la conexión y vuelve a enviarlo.")
         }
-        .sheet(isPresented: $showGUSAssistant) {
-            GUSContextualSheet()
-                .environmentObject(router)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
     }
 
-    private func heroHeader(runtime: RuntimeSelectionSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: OCSpacing.sm) {
-            Text("Nueva conversación")
-                .font(.title2.weight(.bold))
+    private func landingModelTitle(runtime: RuntimeSelectionSnapshot) -> String {
+        guard runtime.readiness.isUsableForChat else { return "Elige un modelo" }
+        if assistant.developerMode, let model = ModelDisplayName.short(runtime.modelName) {
+            return model
+        }
+        return runtime.providerName
+    }
+
+    /// The empty chat says hello and nothing else, like Claude and ChatGPT. The sandbox chip
+    /// stays because it explains where the work happens when a computer project is linked.
+    private func greeting(runtime: RuntimeSelectionSnapshot) -> some View {
+        VStack(spacing: OCSpacing.md) {
+            Image(systemName: "sparkle")
+                .font(.system(size: 28, weight: .semibold))
+                .foregroundColor(OCColor.iconPrimary)
+                .frame(width: 56, height: 56)
+                .background(OCRoundedRect(OCRadius.r14).fill(OCColor.bgLayer1))
+                .accessibilityHidden(true)
+
+            Text("¿En qué te ayudo?")
+                .font(.title2.weight(.semibold))
                 .foregroundColor(OCColor.textPrimary)
+                .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
 
-            OCFlowLayout(spacing: 8, lineSpacing: 8) {
-                assistantPill(runtime: runtime)
-                if let link = store.sandboxLink {
-                    Button {
-                        router.showSandboxExplanationSheet = true
-                    } label: {
-                        Label(link.projectName, systemImage: "shippingbox.fill")
-                            .font(.caption.weight(.medium))
-                            .foregroundColor(OCColor.agentBuild)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(OCColor.agentBuildSoft)
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(OCInteractiveButtonStyle())
+            if !runtime.readiness.isUsableForChat {
+                Button {
+                    router.openRuntimeSetup(track: runtime.isLocal ? .local : .connected, providerID: runtime.providerID)
+                } label: {
+                    Text("Elige un modelo para empezar")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(OCColor.onAccent)
+                        .padding(.horizontal, OCSpacing.lg)
+                        .frame(minHeight: 44)
+                        .background(Capsule().fill(IysThemePreferences.active.accent))
                 }
+                .buttonStyle(OCInteractiveButtonStyle())
+                .accessibilityIdentifier("landing-choose-model")
+            }
+
+            if let link = store.sandboxLink {
+                Button {
+                    router.showSandboxExplanationSheet = true
+                } label: {
+                    Label(link.projectName, systemImage: "shippingbox")
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(OCColor.textSecondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(OCColor.bgLayer1))
+                }
+                .buttonStyle(OCInteractiveButtonStyle())
+                .accessibilityHint("Explica qué es el espacio aparte en tu computadora")
             }
         }
+        .padding(.horizontal, OCSpacing.contentMargin)
     }
+
 
     private func activeAgentBanner(_ agent: AgentContract) -> some View {
         HStack(spacing: OCSpacing.sm) {
@@ -510,286 +626,43 @@ public struct ChatLandingView: View {
         .ocCard(radius: OCRadius.r12, border: Color(hex: agent.accentHex).opacity(0.4))
     }
 
-    private var conversationActions: some View {
-        VStack(alignment: .leading, spacing: OCSpacing.md) {
-            if let session = store.sessions.max(by: { $0.timestamp < $1.timestamp }) {
-                secondaryActionRow(
-                    title: "Retomar conversación",
-                    subtitle: session.title,
-                    symbol: "bubble.left",
-                    tint: IysThemePreferences.active.accent,
-                    id: "home-action-chat"
-                ) {
-                    OCHaptics.light()
-                    Task {
-                        await store.selectSession(session)
-                        router.openConversations()
-                    }
-                }
-            }
-
-            DisclosureGroup(isExpanded: $showTools) {
-                secondaryActionsGroup
-            } label: {
-                Label("Herramientas", systemImage: "wrench.and.screwdriver")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundColor(OCColor.textPrimary)
-                    .frame(minHeight: 44)
-            }
-            .tint(OCColor.textSecondary)
-        }
-    }
-
-    private var secondaryActionsGroup: some View {
-        VStack(spacing: 0) {
-            secondaryActionRow(
-                title: "Crear agente",
-                subtitle: "Configura sus instrucciones y herramientas",
-                symbol: "hammer",
-                tint: OCColor.textSecondary,
-                id: "home-action-build"
-            ) {
-                OCHaptics.light()
-                router.openBuilder()
-            }
-            Divider().overlay(OCColor.borderMuted).padding(.leading, 52)
-            secondaryActionRow(
-                title: "Mis agentes",
-                subtitle: contractStore.agents.isEmpty
-                    ? "Administra tus agentes y contratos"
-                    : "\(contractStore.agents.count) \(contractStore.agents.count == 1 ? "agente listo" : "agentes listos")",
-                symbol: "square.stack.3d.up.fill",
-                tint: OCColor.success,
-                id: "home-action-agents"
-            ) {
-                OCHaptics.light()
-                router.openMyAgents()
-            }
-            Divider().overlay(OCColor.borderMuted).padding(.leading, 52)
-            secondaryActionRow(
-                title: "Aprender acción",
-                subtitle: "Graba un flujo en el iPhone",
-                symbol: "record.circle",
-                tint: OCColor.danger,
-                id: "home-action-learn"
-            ) {
-                OCHaptics.medium()
-                router.openLearnAction()
-            }
-            Divider().overlay(OCColor.borderMuted).padding(.leading, 52)
-            secondaryActionRow(
-                title: "Llavero",
-                subtitle: "Claves protegidas con Face ID",
-                symbol: "key.fill",
-                tint: OCColor.warning,
-                id: "home-action-vault"
-            ) {
-                OCHaptics.light()
-                router.openSecretVault()
-            }
-        }
-        .ocCard(radius: OCRadius.r14, border: OCColor.borderMuted, background: OCColor.bgBase)
-    }
-
-    /// A list row (icon, title, subtitle, chevron) for tools used less often than
-    /// chatting or building.
-    private func secondaryActionRow(
-        title: String,
-        subtitle: String,
-        symbol: String,
-        tint: Color,
-        id: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: OCSpacing.md) {
-                Image(systemName: symbol)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(tint)
-                    .frame(width: 28, height: 28)
-                    .background(OCRoundedRect(OCRadius.r8).fill(tint.opacity(0.14)))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(OCColor.textPrimary)
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundColor(OCColor.textSecondary)
-                        .multilineTextAlignment(.leading)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(OCColor.iconMuted)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, OCSpacing.md)
-            .padding(.vertical, OCSpacing.md)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
-    }
-
-    private func compactSystemStatusCard(runtime: RuntimeSelectionSnapshot) -> some View {
-        let backendLabel: String
-        if store.sandboxLink != nil {
-            backendLabel = "Sandbox en PC"
-        } else if isymcpStore.isPaired {
-            backendLabel = "iPhone + ISyMCP"
-        } else {
-            backendLabel = "Este iPhone"
-        }
-
-        let recentSummary = store.sessions.first?.title ?? "Sin actividad reciente"
-
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(runtime.readiness.isUsableForChat ? OCColor.success : OCColor.warning)
-                    .frame(width: 8, height: 8)
-                // It said "Sistema listo" even with "Motor sin configurar" right below it.
-                Text(runtime.readiness.isUsableForChat ? "Listo · \(backendLabel)" : "Falta elegir un motor · \(backendLabel)")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundColor(OCColor.textPrimary)
-                Spacer()
-                Button {
-                    OCHaptics.selection()
-                    withAnimation(reduceMotion ? nil : OCMotion.expoOut()) {
-                        showSystemDetails.toggle()
-                    }
-                } label: {
-                    Label(showSystemDetails ? "Ocultar" : "Detalles", systemImage: showSystemDetails ? "chevron.up" : "chevron.down")
-                        .font(.caption2.weight(.medium))
-                        .foregroundColor(OCColor.textSecondary)
-                }
-                .buttonStyle(.plain)
-            }
-
-            if showSystemDetails {
-                OCFlowLayout(spacing: 12, lineSpacing: 4) {
-                    Label(runtime.providerName, systemImage: "cpu")
-                    Label("Python local", systemImage: "terminal")
-                    Label(isymcpStore.isPaired ? "ISyMCP OK" : "Solo iPhone", systemImage: isymcpStore.isPaired ? "desktopcomputer" : "iphone")
-                }
-                .font(.caption2)
-                .foregroundColor(OCColor.textFaint)
-                .lineLimit(1)
-
-                Divider().overlay(OCColor.borderMuted)
-                VStack(alignment: .leading, spacing: 5) {
-                    statusDetailRow("Modelo", value: runtime.modelName ?? runtime.providerName)
-                    statusDetailRow("Backend", value: backendLabel)
-                    statusDetailRow("Herramientas", value: "Archivos, Python (pocketpy 2.2.0), Web, Google, WDA\(isymcpStore.isPaired ? ", ISyMCP" : "")")
-                    statusDetailRow("Conexión", value: isymcpStore.isPaired ? "Local + Tailscale (:8797)" : (loopback.loopbackVPNActive ? "LocalDevVPN (10.7.0.1)" : "Local en iPhone"))
-                    statusDetailRow("Actividad reciente", value: recentSummary)
-                }
-                .font(.caption)
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-        .padding(OCSpacing.md)
-        .ocCard(radius: OCRadius.r14)
-    }
-
-    private func statusDetailRow(_ label: String, value: String) -> some View {
-        HStack(alignment: .top) {
-            Text(label)
-                .foregroundColor(OCColor.textFaint)
-                .frame(width: 110, alignment: .leading)
-            Text(value)
-                .foregroundColor(OCColor.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-    }
-
-    private var suggestedPrompts: [(icon: String, tint: Color, text: String)] {
+    private var suggestedPrompts: [(label: String, text: String)] {
         [
-            ("envelope.fill", OCColor.info, "Revisa mis últimos correos de Gmail"),
-            ("calendar", OCColor.warning, "¿Qué eventos tengo hoy en mi agenda?"),
+            ("Resume mis correos", "Revisa mis últimos correos de Gmail y dime qué es importante"),
+            ("¿Qué tengo hoy?", "¿Qué eventos tengo hoy en mi agenda?"),
             store.sandboxLink != nil
-                ? ("folder.fill", OCColor.agentBuild, "Explora el proyecto del sandbox y dime qué hace")
-                : ("iphone", OCColor.success, "Revisa el estado de mi iPhone y qué hay en pantalla")
+                ? ("Explica mi proyecto", "Explora el proyecto del sandbox y dime qué hace")
+                : ("Revisa mi iPhone", "Revisa el estado de mi iPhone y qué hay en pantalla")
         ]
     }
 
+    /// Suggestions sit just above the text box as chips, the way Claude and ChatGPT show them.
     private var suggestedPromptsSection: some View {
-        VStack(alignment: .leading, spacing: OCSpacing.sm) {
-            ForEach(suggestedPrompts, id: \.text) { item in
-                Button {
-                    router.landingDraft = item.text
-                    isInputFocused = true
-                } label: {
-                    HStack(spacing: OCSpacing.md) {
-                        Image(systemName: item.icon)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundColor(item.tint)
-                            .frame(width: 24)
-                        Text(item.text)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: OCSpacing.sm) {
+                ForEach(suggestedPrompts, id: \.label) { item in
+                    Button {
+                        router.landingDraft = item.text
+                        isInputFocused = true
+                    } label: {
+                        Text(item.label)
                             .font(.subheadline)
-                            .foregroundColor(OCColor.textSecondary)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 0)
+                            .foregroundColor(OCColor.textPrimary)
+                            .padding(.horizontal, OCSpacing.md)
+                            .frame(minHeight: 40)
+                            .background(Capsule().fill(OCColor.bgBase))
+                            .overlay(Capsule().stroke(OCColor.borderMuted, lineWidth: 1))
+                            .contentShape(Capsule())
                     }
-                    .padding(.horizontal, OCSpacing.md)
-                    .padding(.vertical, 10)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .disabled(sending)
+                    .accessibilityHint("Escribe la sugerencia en la caja de texto")
                 }
-                .buttonStyle(.plain)
-                .disabled(sending)
             }
+            .padding(.horizontal, OCSpacing.contentMargin)
         }
     }
 
-    private func assistantPill(runtime: RuntimeSelectionSnapshot) -> some View {
-        let label: String
-        if !runtime.readiness.isUsableForChat {
-            label = "Configurar asistente"
-        } else if assistant.developerMode, let model = runtime.modelName, !model.isEmpty {
-            label = "Asistente · \(runtime.providerName) · \(model)"
-        } else {
-            label = "Asistente · \(runtime.providerName)"
-        }
-
-        return Button {
-            router.openRuntimeSetup(track: runtime.isLocal ? .local : .connected, providerID: runtime.providerID)
-        } label: {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(runtime.readiness.isUsableForChat ? OCColor.success : OCColor.warning)
-                    .frame(width: 7, height: 7)
-                Text(label)
-                    .font(.footnote.weight(.medium))
-                    .foregroundColor(OCColor.textSecondary)
-                    .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundColor(OCColor.textFaint)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(OCColor.bgBase)
-            .clipShape(Capsule())
-            .overlay(
-                Group {
-                    if runtime.readiness.isUsableForChat {
-                        Capsule()
-                            .stroke(IysThemePreferences.active.accentGradient, lineWidth: 1)
-                            .opacity(0.32)
-                    } else {
-                        Capsule()
-                            .stroke(OCColor.borderMuted, lineWidth: 1)
-                    }
-                }
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("chat-assistant-selector")
-    }
 
     private var composerBar: some View {
         let trimmed = router.landingDraft.trimmingCharacters(in: .whitespacesAndNewlines)

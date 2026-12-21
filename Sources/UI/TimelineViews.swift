@@ -607,12 +607,7 @@ public struct ToolCallCollapsedView: View {
 
             Spacer(minLength: OCSpacing.xs)
 
-            if let duration = event.toolDuration, event.toolState != .running {
-                Text(formatDuration(duration))
-                    .font(OCTypography.metaMono)
-                    .foregroundColor(OCColor.textFaint)
-            }
-
+            // The duration stays in the opened details; the row only says what happened.
             statusMark
                 .frame(width: 18)
 
@@ -632,15 +627,36 @@ public struct ToolCallCollapsedView: View {
     }
 
     private var titleText: some View {
-        Text(toolTitle)
+        Text(event.toolState == .success ? Self.pastTense(toolTitle) : toolTitle)
             .font(OCTypography.toolLabel)
             .foregroundColor(OCColor.textPrimary)
     }
 
+    /// "Editando un archivo" reads as still running once it's done; Claude says "Editó".
+    static func pastTense(_ title: String) -> String {
+        let map: [String: String] = [
+            "Editando un archivo": "Editó un archivo",
+            "Leyendo archivos": "Leyó archivos",
+            "Ejecutando un comando": "Ejecutó un comando",
+            "Leyendo Gmail": "Leyó tu correo",
+            "Enviando correo": "Envió un correo",
+            "Navegando en la web": "Abrió una página",
+            "Leyendo página web": "Leyó una página",
+            "Consultando servicio web": "Consultó un servicio web",
+            "Calculando": "Calculó",
+            "Leyendo pantalla del iPhone": "Leyó la pantalla del iPhone",
+            "Revisando tu computadora": "Revisó tu computadora",
+            "Usando una herramienta": "Usó una herramienta"
+        ]
+        return map[title] ?? title
+    }
+
+    /// The target in plain text: a file shows its name, not its whole path, and nothing
+    /// is set in the code font until the details are opened.
     @ViewBuilder private var detailText: some View {
         if let detail = toolDetail {
-            Text(detail)
-                .font(.system(.caption, design: .monospaced))
+            Text(detail.contains("/") && !detail.contains(" ") && !detail.hasPrefix("http") ? (detail.split(separator: "/").last.map(String.init) ?? detail) : detail)
+                .font(.footnote)
                 .foregroundColor(OCColor.textFaint)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -701,20 +717,20 @@ public struct ToolCallCollapsedView: View {
         if name.hasPrefix("iphone_") {
             return "Control del iPhone"
         }
-        if name == "python_eval" { return "Procesando con Python local" }
+        if name == "python_eval" { return "Calculando" }
         if name == "http_request" { return "Consultando servicio web" }
-        if name == "isymcp_status" { return "Consultando ISyMCP (PC)" }
-        if name == "isymcp_tasks" { return "Consultando tareas de ISyMCP" }
-        if name == "isymcp_respond_task" { return "Respondiendo tarea en ISyMCP" }
-        if name == "secret_vault_list" { return "Consultando aliases del Llavero" }
-        if name == "secret_vault_request_entry" { return "Preparando ficha del Llavero" }
-        if name == "learn_action_prepare" { return "Preparando grabador 'Aprender acción'" }
-        if name == "learn_action_status" { return "Consultando estado de grabación" }
-        if name == "l1_create_tool" { return "Creando capacidad compuesta (L1)" }
-        if name == "l1_list_tools" { return "Listando capacidades L1" }
-        if name == "l1_delete_tool" { return "Eliminando capacidad L1" }
-        if name == "importar_catalogo_csv" { return "Importando catálogo CSV (L1)" }
-        if name.hasPrefix("l1_") { return "Ejecutando acción aprendida (L1)" }
+        if name == "isymcp_status" { return "Revisando tu computadora" }
+        if name == "isymcp_tasks" { return "Revisando tareas en tu computadora" }
+        if name == "isymcp_respond_task" { return "Respondiendo una tarea en tu computadora" }
+        if name == "secret_vault_list" { return "Revisando contraseñas guardadas" }
+        if name == "secret_vault_request_entry" { return "Pidiendo una contraseña" }
+        if name == "learn_action_prepare" { return "Preparando para aprender una acción" }
+        if name == "learn_action_status" { return "Revisando la grabación" }
+        if name == "l1_create_tool" { return "Creando una acción nueva" }
+        if name == "l1_list_tools" { return "Revisando tus acciones" }
+        if name == "l1_delete_tool" { return "Borrando una acción" }
+        if name == "importar_catalogo_csv" { return "Importando un catálogo" }
+        if name.hasPrefix("l1_") { return "Usando una acción aprendida" }
         if name == "browser_navigate" { return "Navegando en la web" }
         if name == "browser_get_page" { return "Leyendo página web" }
         if name == "browser_click" { return "Tocando en la web" }
@@ -730,15 +746,15 @@ public struct ToolCallCollapsedView: View {
         if name.hasPrefix("googlecontacts.") { return "Contactos de Google" }
         if name.hasPrefix("shortcuts.") { return "Atajos del iPhone" }
         if name.contains("read") || name.contains("glob") || name.contains("search") || name.contains("list") {
-            return "Consultando archivos"
+            return "Leyendo archivos"
         }
         if name.contains("write") || name.contains("edit") || name.contains("patch") {
-            return "Editando archivos"
+            return "Editando un archivo"
         }
         if name.contains("bash") || name.contains("shell") || name.contains("command") || name.contains("exec") {
-            return "Ejecutando comando"
+            return "Ejecutando un comando"
         }
-        return rawName?.replacingOccurrences(of: "_", with: " ").capitalized ?? "Herramienta"
+        return "Usando una herramienta"
     }
 
     static func displayDetail(for arguments: [String: String]?) -> String? {
@@ -1152,60 +1168,122 @@ public struct DiffLineView: View {
 
 public struct CodeBlockView: View {
     let event: TimelineEvent
+    @State private var isExpanded = false
 
     public init(event: TimelineEvent) {
         self.event = event
     }
 
+    private var lineCount: Int {
+        (event.codeContent ?? "").split(separator: "\n", omittingEmptySubsequences: false).count
+    }
+
+    /// A saved file shows up as a card with its name and a "Ver" button, like a file in
+    /// Claude or ChatGPT; the code itself opens on demand. A short snippet without a file
+    /// name stays inline, since it is part of the answer.
+    private var showsAsFileCard: Bool {
+        event.codeFileName != nil || lineCount > 14
+    }
+
     public var body: some View {
+        if showsAsFileCard {
+            fileCard
+        } else {
+            codePanel(showsHeaderName: false)
+        }
+    }
+
+    private var fileCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Header
-            HStack {
-                if let lang = event.codeLanguage {
-                    Text(lang)
-                        .font(OCTypography.controlMono)
+            Button {
+                OCHaptics.selection()
+                isExpanded.toggle()
+            } label: {
+                HStack(spacing: OCSpacing.md) {
+                    Text(languageBadge)
+                        .font(.caption2.weight(.semibold))
                         .foregroundColor(OCColor.textSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .frame(width: 40, height: 40)
+                        .background(OCRoundedRect(OCRadius.r8).fill(OCColor.bgLayer1))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(event.codeFileName ?? "Código")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundColor(OCColor.textPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(lineCount == 1 ? "1 línea" : "\(lineCount) líneas")
+                            .font(.caption)
+                            .foregroundColor(OCColor.textFaint)
+                    }
+                    Spacer(minLength: OCSpacing.xs)
+                    Text(isExpanded ? "Ocultar" : "Ver")
+                        .font(.footnote.weight(.medium))
+                        .foregroundColor(OCColor.textPrimary)
+                        .padding(.horizontal, OCSpacing.md)
+                        .frame(minHeight: 32)
+                        .overlay(Capsule().stroke(OCColor.borderMuted, lineWidth: 1))
                 }
-                if let fileName = event.codeFileName {
-                    Text(fileName)
-                        .font(OCTypography.controlMono)
-                        .foregroundColor(OCColor.textFaint)
+                .padding(OCSpacing.md)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(isExpanded ? "Oculta el código" : "Muestra el código")
+
+            if isExpanded {
+                Divider().overlay(OCColor.borderMuted)
+                codePanel(showsHeaderName: false)
+                    .padding(OCSpacing.xs)
+            }
+        }
+        .ocCard(radius: OCRadius.r12, border: OCColor.borderBase, background: OCColor.bgBase)
+    }
+
+    private var languageBadge: String {
+        let lang = (event.codeLanguage ?? "").trimmingCharacters(in: .whitespaces)
+        if lang.isEmpty { return "</>" }
+        return lang.prefix(1).uppercased() + String(lang.dropFirst())
+    }
+
+    private func codePanel(showsHeaderName: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                if let lang = event.codeLanguage, !lang.isEmpty {
+                    Text(languageBadge)
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(OCColor.textSecondary)
                 }
                 Spacer()
                 Button {
                     UIPasteboard.general.string = event.codeContent
+                    OCHaptics.light()
                 } label: {
-                    Image(systemName: "doc.on.doc")
-                        .font(.footnote.weight(.medium))
-                        .foregroundColor(OCColor.iconMuted)
-                        .frame(width: 44, height: 36)
+                    Label("Copiar", systemImage: "doc.on.doc")
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(OCColor.textSecondary)
+                        .frame(minWidth: 44, minHeight: 36)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Copiar código")
             }
-            .padding(.leading, OCSpacing.lg)
+            .padding(.horizontal, OCSpacing.md)
             .frame(minHeight: 36)
-            .background(OCColor.bgBase)
-            .overlay(
-                Rectangle()
-                    .frame(height: 0.5)
-                    .foregroundColor(OCColor.borderBase),
-                alignment: .bottom
-            )
 
-            // Code content
             ScrollView(.horizontal, showsIndicators: true) {
                 Text(event.codeContent ?? "")
                     .font(OCTypography.code)
                     .foregroundColor(OCColor.textPrimary)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, OCSpacing.base)
-                    .padding(.vertical, OCSpacing.xs)
+                    .padding(.horizontal, OCSpacing.md)
+                    .padding(.bottom, OCSpacing.sm)
             }
         }
-        .ocCard(radius: OCRadius.r10, border: OCColor.borderBase, background: OCColor.bgBase)
+        .background(OCRoundedRect(OCRadius.r10).fill(OCColor.bgLayer1))
     }
 }
 

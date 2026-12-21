@@ -609,7 +609,7 @@ public final class AssistantStore: ObservableObject {
         ]
         showingSample = true
         section = scene == "assistant-memory" ? .memory : .home
-        preferGraph = scene == "assistant-memory"
+        preferGraph = scene == "assistant-graph"
     }
     #endif
 

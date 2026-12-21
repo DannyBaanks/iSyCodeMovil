@@ -110,7 +110,10 @@ private struct ConversationComposer: View {
             .padding(.horizontal, OCSpacing.base)
             .padding(.vertical, OCSpacing.xs)
 
-            // Control row
+            // Control row: only when something differs from the default, so a plain chat
+            // shows just the text box, like Claude and ChatGPT.
+            if sessionState.agentMode != .build || sessionState.flowMode
+                || sessionState.selectedModel?.route == "codex" || sessionState.selectedModel?.route == "grok" {
             ComposerControlRow(
                 agentMode: sessionState.agentMode,
                 onAgentTap: { sessionState.showAgentPicker = true },
@@ -124,6 +127,7 @@ private struct ConversationComposer: View {
             )
             .padding(.horizontal, OCSpacing.contentMargin)
             .padding(.bottom, OCSpacing.base)
+            }
         }
         .background(
             OCRoundedRect(OCRadius.r24)
@@ -343,35 +347,18 @@ public struct ComposerControlRow: View {
                 .accessibilityLabel("Adjuntar archivo")
             }
 
+            // The model lives in the title at the top of the chat. This row only shows
+            // what differs from the default (a computer backend, a non-default mode, auto-approve).
             if let limitedLabel {
-                Label(limitedLabel, systemImage: "terminal")
+                Label(limitedLabel, systemImage: "desktopcomputer")
                     .font(OCTypography.control)
                     .foregroundColor(OCColor.textSecondary)
-                if let model = selectedModel {
-                    ModelPill(model: model, onTap: onModelTap)
-                } else {
-                    ModelPillPlaceholder(onTap: onModelTap)
-                }
             } else if codexMode {
-                Label("Codex · App Server", systemImage: "terminal")
+                Label("Codex en tu computadora", systemImage: "desktopcomputer")
                     .font(OCTypography.control)
                     .foregroundColor(OCColor.textSecondary)
-                if let model = selectedModel {
-                    ModelPill(model: model, onTap: onModelTap)
-                } else {
-                    ModelPillPlaceholder(onTap: onModelTap)
-                }
-            } else {
-                // Only the model is always visible. Mode and Flow live in the "+" sheet and show
-                // up here only while they differ from the default, so the person still sees them.
-                if let model = selectedModel {
-                    ModelPill(model: model, onTap: onModelTap)
-                } else {
-                    ModelPillPlaceholder(onTap: onModelTap)
-                }
-                if agentMode != .build {
-                    AgentPill(mode: agentMode, onTap: onAgentTap)
-                }
+            } else if agentMode != .build {
+                AgentPill(mode: agentMode, onTap: onAgentTap)
             }
 
             if flowMode {
@@ -405,7 +392,7 @@ public struct FlowPill: View {
                 Image(systemName: isActive ? "bolt.fill" : "bolt")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(isActive ? OCColor.warning : OCColor.textFaint)
-                Text("Flow")
+                Text("Automático")
                     .font(OCTypography.pillLabel)
                     .foregroundColor(isActive ? OCColor.warning : OCColor.textSecondary)
             }
@@ -424,7 +411,7 @@ public struct FlowPill: View {
         .buttonStyle(OCInteractiveButtonStyle())
         .frame(minHeight: 44)
         .contentShape(Rectangle())
-        .accessibilityLabel(isActive ? "Modo Flow activado: omite confirmaciones rutinarias (acciones sensibles siguen pidiendo permiso)" : "Activar modo Flow acotado")
+        .accessibilityLabel(isActive ? "Aprobación automática activada: no pregunta por lo de rutina, lo sensible sigue pidiendo permiso" : "Activar aprobación automática")
     }
 }
 

@@ -12,20 +12,20 @@ Cliente móvil nativo para iOS (SwiftUI + `llama.cpp` + `pocketpy` v2.2.0 + WDA 
 
 ## Capturas (generadas en Simulador iOS por CI)
 
-| Conexión | Inicio / Asistente | Chat | Proyectos | Grafo de memoria |
+| Inicio | Chat | Barra lateral | Ajustes | Memoria |
 |---|---|---|---|---|
-| ![Conexión](docs/screenshots/connect.png) | ![Asistente](docs/screenshots/assistant.png) | ![Chat](docs/screenshots/chat.png) | ![Proyectos](docs/screenshots/projects.png) | ![Memoria](docs/screenshots/assistant-memory.png) |
+| ![Inicio](docs/screenshots/assistant.png) | ![Chat](docs/screenshots/chat.png) | ![Barra lateral](docs/screenshots/sidebar.png) | ![Ajustes](docs/screenshots/settings.png) | ![Memoria](docs/screenshots/assistant-memory.png) |
 
 ---
 
 ## Qué hace iSyCode Móvil hoy
 
 ### 1. Experiencia de chat y navegación (`AppShellView`, `ChatSidebarView`)
-- **Shell conversacional adaptativo**: inicio limpio con sugerencias (`ChatLandingView`), menú lateral deslizable en iPhone y `NavigationSplitView` en pantallas amplias (*Conversaciones*, *Inicio*, *Construir*, *Mis agentes*, *Navegador*, *Proyectos*, *Google y memoria*, *Conexiones*, *Ajustes*).
+- **Shell conversacional al estilo Claude/ChatGPT**: inicio con saludo y sugerencias sobre la caja de texto (`ChatLandingView`); barra lateral con buscador, tus agentes y las conversaciones agrupadas por día; lo demás (*Ajustes*, *Google*, *Memoria*, *Conexiones*, *Proyectos*, herramientas) vive en *Tu cuenta*, al pie de la barra. `NavigationSplitView` en pantallas amplias.
 - **Timeline rico y estado visible**: renderizado de bloques Markdown (`ChatMarkdownBlocks`), tarjetas de herramientas con errores expandibles, shimmer de razonamiento (`ThinkingShimmerView`) y generación automática de títulos (`ConversationTitleService`).
 - **Control en vivo por turno**:
-  - **Selector de Razonamiento** (`Auto`, `Bajo`, `Medio`, `Alto`) desde la pill del modelo.
-  - **Modo Flow**: aprueba automáticamente herramientas no excluidas durante el turno activo.
+  - **Selector de modelo único** en el título del chat (`ModelTitleButton`), con el Razonamiento (`Auto`, `Bajo`, `Medio`, `Alto`) dentro de la misma hoja.
+  - **Aprobar lo rutinario solo** (antes *Flow*): aprueba automáticamente herramientas no excluidas durante el turno activo.
   - **Aprobación acotada por secuencia WDA** (`Permitir secuencia WDA por esta tarea`): cubre únicamente acciones `iphone_*` dentro de ese turno.
   - **Navegador integrado (`InAppBrowserView`)** con modo manual (*tomar control*).
 

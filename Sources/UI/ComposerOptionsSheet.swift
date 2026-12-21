@@ -31,7 +31,7 @@ struct ComposerOptionsButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Opciones: adjuntar, modo y Flow")
+        .accessibilityLabel("Adjuntar y más opciones")
         .accessibilityIdentifier("composer-plus-button")
         .sheet(isPresented: $showSheet, onDismiss: {
             let action = pendingAction
@@ -74,7 +74,7 @@ private struct ComposerOptionsSheet: View {
                 attachTiles
 
                 VStack(alignment: .leading, spacing: OCSpacing.md) {
-                    sectionTitle("Cómo trabaja")
+                    sectionTitle("Modo")
                     if availableModes.count > 1 {
                         OCFlowLayout(spacing: OCSpacing.sm, lineSpacing: OCSpacing.xs) {
                             ForEach(availableModes.filter { $0 != .custom || agentMode == .custom }) { mode in
@@ -104,10 +104,10 @@ private struct ComposerOptionsSheet: View {
                     }
                     Toggle(isOn: $flowMode) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Flow")
+                            Text("Aprobar lo rutinario solo")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundColor(OCColor.textPrimary)
-                            Text("Omite las confirmaciones de rutina. Lo sensible sigue preguntando.")
+                            Text("No te pregunta por lo de rutina. Lo sensible, como enviar o borrar, sigue preguntando.")
                                 .font(.caption)
                                 .foregroundColor(OCColor.textSecondary)
                         }
@@ -117,13 +117,8 @@ private struct ComposerOptionsSheet: View {
                     .animation(reduceMotion ? nil : OCMotion.expoOut(), value: flowMode)
                 }
 
-                optionRow(
-                    title: "Modelo",
-                    detail: modelName ?? "Elegir",
-                    symbol: "cpu"
-                ) {
-                    pick(onModelTap)
-                }
+                // The model is chosen from the title at the top of the chat, the one
+                // place it lives (like Claude and ChatGPT), not from this sheet.
 
                 VStack(alignment: .leading, spacing: 0) {
                     Button {
@@ -142,17 +137,17 @@ private struct ComposerOptionsSheet: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint(showMore ? "Ocultar" : "Mostrar video, audio, archivos del proyecto, aprender acción y Llavero")
+                    .accessibilityHint(showMore ? "Ocultar" : "Mostrar video, audio, archivos del proyecto, enseñar una acción y contraseñas")
 
                     if showMore {
                         VStack(spacing: 0) {
                             optionRow(title: "Video de la Fototeca", symbol: "video") { pick { coordinator.showVideoPicker = true } }
                             optionRow(title: "Audio existente", symbol: "waveform") { pick { coordinator.showAudioImporter = true } }
                             optionRow(title: "Archivos del proyecto", symbol: "doc.text.magnifyingglass") { pick { coordinator.showWorkspaceSheet = true } }
-                            optionRow(title: "Aprender una acción", symbol: "record.circle") {
+                            optionRow(title: "Enseñarle una acción", symbol: "record.circle") {
                                 pick { NotificationCenter.default.post(name: .openLearnActionSheet, object: nil) }
                             }
-                            optionRow(title: "Llavero de contraseñas", symbol: "key.fill") {
+                            optionRow(title: "Contraseñas guardadas", symbol: "key.fill") {
                                 pick { NotificationCenter.default.post(name: .openSecretVaultSheet, object: nil) }
                             }
                         }

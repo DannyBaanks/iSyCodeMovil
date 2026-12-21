@@ -42,7 +42,7 @@ public enum GoogleHubSubtab: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .google: return "Google y tools"
+        case .google: return "Google"
         case .memory: return "Memoria"
         case .log: return "Registro"
         }
@@ -137,6 +137,8 @@ public final class AppShellRouter: ObservableObject {
 
     @Published public var showsNewConversation = false
     @Published public var showActivitySheet = false
+    /// The GUS guide, which used to be a button in the chat header; now under "Tu cuenta".
+    @Published public var showGUSHelpSheet = false
     @Published public var landingDraft = ""
 
     public init() {}
