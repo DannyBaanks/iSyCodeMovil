@@ -454,7 +454,7 @@ public final class ISyMCPStore: ObservableObject {
         ComputerNames.display(id: Self.computerID, reported: computerName, fallback: "Tu computadora")
     }
 
-    public static let computerID = "isymcp"
+    public nonisolated static let computerID = "isymcp"
 
     /// Pairs from a scanned or pasted `iyscodemovil://isymcp?…` link.
     public func pair(link: ISyMCPPairingLink) async {

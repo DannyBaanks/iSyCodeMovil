@@ -5,6 +5,7 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { printPairing } from "./terminal_qr.mjs";
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
@@ -409,10 +410,7 @@ export async function startGrokLink({ host, port, directory, executable = "grok"
     console.log(`Grok CLI ${info.version}; agent serve stays on 127.0.0.1. This bridge proxies Tailscale to that loopback socket.`);
     console.log("The link carries a capability token. The Grok server secret stays on this computer.");
     console.log("ws:// has no TLS. Use only the encrypted Tailscale VPN. Never expose this port to LAN or the internet.");
-    console.log("");
-    console.log("paste this into the iPhone app:");
-    console.log("");
-    console.log(pairing);
+    printPairing(pairing);
     console.log("");
     console.log("Keep this terminal open. Ctrl+C stops the link.");
     console.log("────────────────────────────────────────");
