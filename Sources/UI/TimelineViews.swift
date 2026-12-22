@@ -1839,7 +1839,7 @@ public struct ToolStepsCarouselView: View {
 struct PermissionButtonLabelStyle: LabelStyle {
     let showsIcon: Bool
 
-    func makeBody(configuration: Configuration) -> some View {
+    func makeBody(configuration: LabelStyleConfiguration) -> some View {
         HStack(spacing: 6) {
             if showsIcon { configuration.icon }
             configuration.title
