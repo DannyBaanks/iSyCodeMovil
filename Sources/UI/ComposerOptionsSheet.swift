@@ -73,6 +73,9 @@ private struct ComposerOptionsSheet: View {
             VStack(alignment: .leading, spacing: OCSpacing.xl) {
                 attachTiles
 
+                // Which connectors this conversation may use, like the "+" menu of Claude and ChatGPT.
+                ConversationConnectorsSection(close: pick)
+
                 VStack(alignment: .leading, spacing: OCSpacing.md) {
                     sectionTitle("Modo")
                     if availableModes.count > 1 {

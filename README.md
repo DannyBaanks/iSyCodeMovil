@@ -12,9 +12,9 @@ Cliente móvil nativo para iOS (SwiftUI + `llama.cpp` + `pocketpy` v2.2.0 + WDA 
 
 ## Capturas (generadas en Simulador iOS por CI)
 
-| Inicio | Chat | Barra lateral | Ajustes | Memoria |
-|---|---|---|---|---|
-| ![Inicio](docs/screenshots/assistant.png) | ![Chat](docs/screenshots/chat.png) | ![Barra lateral](docs/screenshots/sidebar.png) | ![Ajustes](docs/screenshots/settings.png) | ![Memoria](docs/screenshots/assistant-memory.png) |
+| Inicio | Chat | Barra lateral | Ajustes | Conectores | Memoria |
+|---|---|---|---|---|---|
+| ![Inicio](docs/screenshots/assistant.png) | ![Chat](docs/screenshots/chat.png) | ![Barra lateral](docs/screenshots/sidebar.png) | ![Ajustes](docs/screenshots/settings.png) | ![Conectores](docs/screenshots/connectors.png) | ![Memoria](docs/screenshots/assistant-memory.png) |
 
 ---
 

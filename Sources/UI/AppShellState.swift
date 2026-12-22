@@ -89,6 +89,7 @@ public enum AppShellDestination: String, CaseIterable, Identifiable, Sendable {
     case projects
     case google
     case connections
+    case connectors
     case settings
 
     public var id: String { rawValue }
@@ -101,7 +102,8 @@ public enum AppShellDestination: String, CaseIterable, Identifiable, Sendable {
         case .browser: return "Navegador"
         case .projects: return "Proyectos"
         case .google: return "Google"
-        case .connections: return "Conexiones"
+        case .connections: return "Tus computadoras"
+        case .connectors: return "Conectores"
         case .settings: return "Ajustes"
         }
     }
@@ -114,7 +116,8 @@ public enum AppShellDestination: String, CaseIterable, Identifiable, Sendable {
         case .browser: return "safari"
         case .projects: return "folder.fill"
         case .google: return "person.crop.circle.badge.checkmark"
-        case .connections: return "link.circle.fill"
+        case .connections: return "desktopcomputer"
+        case .connectors: return "puzzlepiece.extension"
         case .settings: return "gearshape.fill"
         }
     }
@@ -186,6 +189,11 @@ public final class AppShellRouter: ObservableObject {
 
     public func openConnections() {
         activeDestination = .connections
+        isSidebarOpen = false
+    }
+
+    public func openConnectors() {
+        activeDestination = .connectors
         isSidebarOpen = false
     }
 

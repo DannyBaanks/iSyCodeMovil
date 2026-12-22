@@ -34,7 +34,7 @@ public struct AppShellView: View {
             RuntimeSetupSheet(
                 initialTrack: router.runtimeSetupInitialTrack,
                 initialProviderID: router.runtimeSetupInitialProviderID,
-                onOpenRemotePairing: { router.showRemotePairingSheet = true }
+                onOpenRemotePairing: { router.openConnections() }
             )
             .environmentObject(store)
         }
@@ -242,12 +242,14 @@ public struct AppShellView: View {
                     }
                 }
         case .connections:
-            ConnectionsView()
-                .overlay(alignment: .bottomTrailing) {
-                    GUSFloatingAdvisorButton()
-                        .padding(.trailing, OCSpacing.contentMargin)
-                        .padding(.bottom, OCSpacing.lg)
+            ComputersView()
+                .toolbar {
+                    if showsSidebarButton {
+                        sidebarLeadingToolbarItem
+                    }
                 }
+        case .connectors:
+            ConnectorsView()
                 .toolbar {
                     if showsSidebarButton {
                         sidebarLeadingToolbarItem

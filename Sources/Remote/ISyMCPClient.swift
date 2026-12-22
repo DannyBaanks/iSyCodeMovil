@@ -301,6 +301,16 @@ public final class ISyMCPStore: ObservableObject {
     @Published public private(set) var activeConsoles: [[String: Any]] = []
     @Published public private(set) var shellGateOpen: Bool = false
     @Published public private(set) var agentsGateOpen: Bool = false
+    /// The computer's own name (its hostname), as ISyMCP reports it.
+    @Published public private(set) var computerName: String?
+    /// What an agent asked to do on the computer and the computer said no to, newest first.
+    @Published public private(set) var pendingRequests: [ISyMCPPendingRequest] = []
+    /// Tools this computer offers to the assistant on the iPhone (empty on older ISyMCP).
+    @Published public private(set) var remoteTools: [ISyMCPRemoteTool] = ISyMCPStore.cachedTools()
+    /// Recent actions on the computer, in plain words.
+    @Published public private(set) var activity: [ISyMCPActivity] = []
+    /// When the last refresh failed, the moment it started failing (for "sin conexión desde…").
+    @Published public private(set) var unreachableSince: Date?
 
     public init() {
         self.serverURLString = UserDefaults.standard.string(forKey: Self.serverKey) ?? ""
@@ -363,6 +373,12 @@ public final class ISyMCPStore: ObservableObject {
         activeConsoles = []
         shellGateOpen = false
         agentsGateOpen = false
+        computerName = nil
+        pendingRequests = []
+        remoteTools = []
+        activity = []
+        unreachableSince = nil
+        UserDefaults.standard.removeObject(forKey: Self.toolsKey)
     }
 
     public func refresh() async {
@@ -380,6 +396,13 @@ public final class ISyMCPStore: ObservableObject {
             let gates = statusObj["gates"] as? [String: Any] ?? [:]
             let pending = gates["pending"] as? [[String: Any]] ?? []
             pendingGatesCount = pending.count
+            pendingRequests = pending.compactMap(ISyMCPPendingRequest.init(json:))
+            if let overview = statusObj["overview"] as? [String: Any],
+               let computer = overview["computer"] as? [String: Any],
+               let name = computer["name"] as? String, !name.isEmpty {
+                computerName = name
+                UserDefaults.standard.set(name, forKey: "isymcp.phone.computerName")
+            }
 
             if let taint = gates["taint"] as? [String: Any] {
                 taintSummary = taint["summary"] as? String
@@ -403,10 +426,104 @@ public final class ISyMCPStore: ObservableObject {
             lastRefresh = Date()
             statusSummary = "Conectado · \(activeConsoles.count) consola(s) · \(recentTasks.count) tarea(s)"
             errorMessage = nil
+            unreachableSince = nil
+            await refreshToolsAndActivity(client)
         } catch {
             // Preserve previous state on transient network failure (Section 4.5)
             errorMessage = error.localizedDescription
+            if unreachableSince == nil { unreachableSince = Date() }
         }
+    }
+
+    /// Tools and recent activity are best effort: an ISyMCP without them keeps working as before.
+    private func refreshToolsAndActivity(_ client: ISyMCPClient) async {
+        if let obj = try? await client.request("GET", "/v1/tools"),
+           let list = obj["tools"] as? [[String: Any]] {
+            let tools = list.compactMap(ISyMCPRemoteTool.init(json:))
+            remoteTools = tools
+            Self.storeTools(tools)
+        }
+        if let obj = try? await client.request("GET", "/v1/audit?last=30"),
+           let rows = obj["rows"] as? [[String: Any]] {
+            activity = rows.compactMap(ISyMCPActivity.init(json:))
+        }
+    }
+
+    /// A plain name for the computer: the one the person chose, its hostname, or "Tu computadora".
+    public var displayName: String {
+        ComputerNames.display(id: Self.computerID, reported: computerName, fallback: "Tu computadora")
+    }
+
+    public nonisolated static let computerID = "isymcp"
+
+    /// Pairs from a scanned or pasted `iyscodemovil://isymcp?…` link.
+    public func pair(link: ISyMCPPairingLink) async {
+        await pair(rawServer: link.server, code: link.code)
+    }
+
+    /// Lets the computer do what an agent asked: once, or for a while (Face ID).
+    public func allow(_ request: ISyMCPPendingRequest, hours: Double?) async {
+        guard let client = Self.currentClient else { return }
+        guard !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+        let capability = request.capability == "agent_spawn" ? "agents" : "shell"
+        do {
+            if let hours {
+                _ = try await client.request(
+                    "POST", "/v1/allow",
+                    body: ["cap": capability, "on": true, "hours": hours],
+                    key: .approve,
+                    reason: "Permitir \(request.whatPlain) en \(displayName) por \(hours < 1 ? "un rato" : "\(Int(hours)) h")"
+                )
+            } else {
+                _ = try await client.request(
+                    "POST", "/v1/grant",
+                    body: ["cap": capability, "uses": 1, "minutes": 10],
+                    key: .approve,
+                    reason: "Permitir \(request.whatPlain) una vez en \(displayName)"
+                )
+            }
+            dismissedRequestIDs.insert(request.id)
+            pendingRequests.removeAll { $0.id == request.id }
+            errorMessage = nil
+            await refresh()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Hides a request without allowing it. The computer already said no, so nothing else happens.
+    public func dismiss(_ request: ISyMCPPendingRequest) {
+        dismissedRequestIDs.insert(request.id)
+        pendingRequests.removeAll { $0.id == request.id }
+    }
+
+    /// Requests the person has not answered yet.
+    public var openRequests: [ISyMCPPendingRequest] {
+        pendingRequests.filter { !dismissedRequestIDs.contains($0.id) }
+    }
+
+    @Published private var dismissedRequestIDs: Set<String> = []
+
+    // MARK: Tools, read from any thread
+
+    nonisolated static let toolsKey = "isymcp.phone.tools"
+
+    public nonisolated static func cachedTools(defaults: UserDefaults = .standard) -> [ISyMCPRemoteTool] {
+        guard let data = defaults.data(forKey: toolsKey) else { return [] }
+        return (try? JSONDecoder().decode([ISyMCPRemoteTool].self, from: data)) ?? []
+    }
+
+    nonisolated static func storeTools(_ tools: [ISyMCPRemoteTool], defaults: UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(tools) {
+            defaults.set(data, forKey: toolsKey)
+        }
+    }
+
+    /// The computer's name as the executor can read it outside the main actor.
+    public nonisolated static var cachedDisplayName: String {
+        ComputerNames.name(for: computerID) ?? UserDefaults.standard.string(forKey: "isymcp.phone.computerName") ?? "tu computadora"
     }
 
     public func grantOnce(capability: String, uses: Int = 1) async {

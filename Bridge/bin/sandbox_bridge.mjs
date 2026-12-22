@@ -25,6 +25,7 @@ import { createCredentialStore } from "../sandbox/server/credentials.mjs";
 import { OrchestratorError, createOrchestrator } from "../sandbox/server/orchestrator.mjs";
 import { createSealedStore } from "../sandbox/server/sealed.mjs";
 import { open as openSealed, seal as sealBytes } from "../sandbox/web/seal.mjs";
+import { printPairing } from "./terminal_qr.mjs";
 
 const run = promisify(execFile);
 
@@ -297,10 +298,7 @@ export async function startSandboxLink({ host, port, directory, iphone, env = pr
         : `github    ${githubProblem ?? "no token found"}: public repositories only, and no pull requests`);
     console.log("Sandboxes have no network, no access to this disk and no credentials.");
     console.log("Pull requests go to a movilclaw/<task> branch and are never merged for you.");
-    console.log("");
-    console.log("paste this into the iPhone app:");
-    console.log("");
-    console.log(buildSandboxPairingURL({ host, port, token, directory }));
+    printPairing(buildSandboxPairingURL({ host, port, token, directory }));
     console.log("");
     console.log("Do not forward this link. Keep this terminal open; Ctrl+C stops the link and destroys its sandboxes.");
     console.log("────────────────────────────────────────");

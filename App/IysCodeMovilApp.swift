@@ -117,6 +117,10 @@ struct RootView: View {
                     assistant.prepareReadmeScreenshot("assistant")
                     store.hasCompletedOnboarding = true
                     router.openSettings()
+                case "connectors":
+                    assistant.prepareReadmeScreenshot("assistant")
+                    store.hasCompletedOnboarding = true
+                    router.openConnectors()
                 case "assistant-memory":
                     assistant.prepareReadmeScreenshot("assistant-memory")
                     store.hasCompletedOnboarding = true
@@ -140,6 +144,8 @@ struct RootView: View {
         }
         .onOpenURL { url in
             guard url.scheme == "iyscodemovil" else { return }
+            // The MCP sign-in page answers to iyscodemovil://oauth/…; its own sheet reads that.
+            if url.host == "oauth" { return }
             if url.host == "native", url.path == "/sandbox" {
                 store.hasCompletedOnboarding = true
                 router.openHome()

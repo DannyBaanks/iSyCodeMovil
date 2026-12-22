@@ -398,7 +398,13 @@ public actor AgentLoop {
             ))
             
             // Llamar al modelo
-            let turnTools = await context.toolExecutor.tools(relevantTo: modelMessages)
+            // Conectores: lo apagado (en general o en esta conversación) y lo marcado como "No" no
+            // llega al modelo; lo marcado como "Siempre" no vuelve a pedir la tarjeta.
+            let turnTools = ToolPolicy.filter(
+                await context.toolExecutor.tools(relevantTo: modelMessages),
+                conversationID: context.conversationId
+            )
+            alwaysAllowedTools.formUnion(ToolPolicy.alwaysAllowed(in: turnTools))
             let tools = turnTools.map { tool in
                 ToolDefinition(
                     name: tool.name,
@@ -484,6 +490,29 @@ public actor AgentLoop {
                     }
                     let coveredBySequence = sequenceScope?.isValid(for: toolCall.name, at: now) == true
                     let usesVaultSecret = SecretVaultStore.containsSecretReference(in: toolCall.arguments)
+
+                    // A tool the person turned off never runs, even if the model names it anyway.
+                    if ToolPolicy.isBlocked(toolCall.name, conversationID: context.conversationId) {
+                        let blockedResult = ToolExecutionResult(
+                            toolCallId: invocation.id,
+                            output: "",
+                            error: ToolPolicy.blockedReason(for: toolCall.name),
+                            duration: 0
+                        )
+                        await eventHandler?(.toolResult(blockedResult))
+                        conversation.messages.append(Message(
+                            role: .tool,
+                            content: "error: \(blockedResult.error ?? "")",
+                            toolResults: [ToolResult(
+                                toolCallId: toolCall.id,
+                                output: "",
+                                error: blockedResult.error
+                            )]
+                        ))
+                        currentConversation = conversation
+                        try await context.persistence.saveConversation(conversation)
+                        continue
+                    }
 
                     // Destructive or vault-secret tools are fail-closed unless explicitly allowed.
                     if let tool = turnTools.first(where: { $0.name == toolCall.name }),

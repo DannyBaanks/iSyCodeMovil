@@ -126,7 +126,7 @@ public actor NativeCapabilityToolExecutor: @preconcurrency ToolExecutor {
     }
 
     public var availableTools: [AgentTool] {
-        Self.nativeTools + [Self.httpRequestTool, Self.pythonEvalTool] + Self.isymcpTools + Self.localIphoneTools + Self.secretVaultAndLearnTools + DynamicToolRegistry.metaTools
+        Self.nativeTools + [Self.httpRequestTool, Self.pythonEvalTool] + Self.isymcpTools + ConnectorToolCatalog.computerTools() + ConnectorToolCatalog.mcpTools() + Self.localIphoneTools + Self.secretVaultAndLearnTools + DynamicToolRegistry.metaTools
     }
 
     public func setGUSPermissionMode(_ enabled: Bool) {
@@ -163,6 +163,8 @@ public actor NativeCapabilityToolExecutor: @preconcurrency ToolExecutor {
         tools.append(Self.httpRequestTool)
         tools.append(Self.pythonEvalTool)
         tools.append(contentsOf: Self.isymcpTools)
+        tools.append(contentsOf: ConnectorToolCatalog.computerTools())
+        tools.append(contentsOf: ConnectorToolCatalog.mcpTools())
         tools.append(contentsOf: Self.localIphoneTools)
         tools.append(contentsOf: Self.secretVaultAndLearnTools)
         tools.append(contentsOf: DynamicToolRegistry.metaTools)
@@ -326,6 +328,9 @@ public actor NativeCapabilityToolExecutor: @preconcurrency ToolExecutor {
         }
         if invocation.name == "python_eval" {
             return await runPythonEval(invocation, started: started)
+        }
+        if ConnectorToolCatalog.owns(invocation.name) {
+            return await ConnectorToolCatalog.execute(invocation, approval: approval)
         }
         if invocation.name.hasPrefix("isymcp_") {
             return await runISyMCPTool(invocation, approval: approval, started: started)

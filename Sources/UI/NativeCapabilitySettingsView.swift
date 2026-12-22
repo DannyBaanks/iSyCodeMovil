@@ -9,9 +9,21 @@ struct NativeCapabilitySettingsView: View {
     @State private var confirmShortcutLaunch = false
     @State private var statusMessage: String?
     @State private var registeredL1Tools: [L1ToolDefinition] = []
+    @AppStorage("assistant.developerMode") private var developerMode = false
+    @State private var connectorVersion = 0
 
     var body: some View {
         List {
+            Section {
+                Toggle("Usar en conversaciones", isOn: Binding(
+                    get: { _ = connectorVersion; return ToolPolicy.isConnectorEnabled(ToolPolicy.iphoneID) },
+                    set: { ToolPolicy.setConnectorEnabled($0, ToolPolicy.iphoneID); connectorVersion += 1 }
+                ))
+            } footer: {
+                Text("Apagado, el asistente no usa recordatorios, atajos, el navegador ni otras apps de este iPhone.")
+            }
+
+            if developerMode {
             Section {
                 LabeledContent("Motor embebido", value: PythonRuntimeService.shared.runtimeVersion)
                 LabeledContent("Capacidades L1 guardadas", value: "\(registeredL1Tools.count)")
@@ -39,6 +51,7 @@ struct NativeCapabilitySettingsView: View {
             } footer: {
                 Text("Python local ejecuta en memoria con PK_ENABLE_OS=0 y watchdog de tiempo (sin sistema de archivos ni red directa). Las L1 heredan estrictamente los permisos de sus pasos L0.")
             }
+            }
 
             Section {
                 ForEach(GUSToolPermissionCatalog.permissions) { permission in
@@ -60,9 +73,9 @@ struct NativeCapabilitySettingsView: View {
                     .accessibilityIdentifier("gus-tool-permission-\(permission.id)")
                 }
             } header: {
-                Text("Herramientas de GUS local")
+                Text("Lo que puede hacer el modelo en tu iPhone")
             } footer: {
-                Text("Cada herramienta empieza apagada. Activarla solo la incluye en las opciones de GUS; cada cambio de archivos todavía espera una aprobación independiente en pantalla. El modelo corre en el iPhone.")
+                Text("Cada una empieza apagada. Encenderla solo deja que el modelo la use; cada cambio de archivos sigue pidiendo tu permiso en pantalla.")
             }
 
             Section {
@@ -87,9 +100,9 @@ struct NativeCapabilitySettingsView: View {
                     .padding(.vertical, 3)
                 }
             } header: {
-                Text("iPhone nativo")
+                Text("Funciones del iPhone")
             } footer: {
-                Text("Disponibilidad, permiso de iOS y aprobación de iSyCode son controles separados. El catálogo no concede acceso por sí mismo.")
+                Text("Que una función aparezca aquí no le da acceso: iOS y iSyCode te piden permiso por separado.")
             }
 
             Section {
@@ -147,7 +160,7 @@ struct NativeCapabilitySettingsView: View {
             configuredShortcut = loadShortcut()
             registeredL1Tools = await DynamicToolRegistry.shared.definitions()
         }
-        .navigationTitle("Capacidades nativas")
+        .navigationTitle("Este iPhone")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             notificationState = await LocalNotificationCapability.shared.authorizationState()

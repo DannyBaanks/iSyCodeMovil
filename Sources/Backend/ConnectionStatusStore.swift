@@ -409,11 +409,24 @@ public enum HumanConfirmationFormatter {
             headline = "Eliminar un archivo del proyecto"
         case "run_command", "bash", "shell":
             headline = "Ejecutar comando en el entorno"
+        case "isymcp_respond_task":
+            headline = "Responder una tarea en \(ISyMCPStore.cachedDisplayName)"
         default:
-            headline = "Autorizar acción: \(tool)"
+            if let remote = ISyMCPToolRunner.tool(named: tool) {
+                headline = "¿\(remote.title) en \(ISyMCPStore.cachedDisplayName)?"
+            } else if let resolved = MCPConnectorStore.resolve(toolName: tool) {
+                headline = "¿\(resolved.1.title ?? resolved.1.name) en \(resolved.0.name)?"
+            } else {
+                headline = "Autorizar acción: \(tool)"
+            }
         }
 
         var readable: [(String, String)] = []
+        if ISyMCPToolRunner.tool(named: tool) != nil || tool.hasPrefix("isymcp_") {
+            readable.append(("Dónde", "\(ISyMCPStore.cachedDisplayName.capitalizedFirst), por ISyMCP"))
+        } else if let resolved = MCPConnectorStore.resolve(toolName: tool) {
+            readable.append(("Dónde", "\(resolved.0.name) (sale de este iPhone hacia ese servicio)"))
+        }
         if !command.isEmpty {
             readable.append(("Resumen", String(command.prefix(240))))
         }

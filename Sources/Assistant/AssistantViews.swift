@@ -1669,18 +1669,21 @@ public struct AssistantOptionsSectionView: View {
                 }
                 CardBox {
                     TitleText("Notificaciones")
-                    Muted(store.notificationsAllowed ? "Activadas: te avisaremos de tareas de tu PC, correos nuevos y acciones confirmadas."
+                    Muted(store.notificationsAllowed ? "Activadas: te avisaremos de tu computadora, correos nuevos y acciones confirmadas."
                           : "Desactivadas. Actívalas para recibir avisos.")
                     if !store.notificationsAllowed { PrimaryButton(title: "Permitir avisos") { store.requestNotifications() } }
                 }
                 CardBox {
-                    HStack { Image(systemName: "bolt.fill").foregroundColor(OCColor.agentBuild); TitleText("Tu PC (iSyCode / IsyMCP)") }
-                    Muted("El daemon de tu PC publica sus tareas en un archivo JSON (por ejemplo en raw.githubusercontent.com). El iPhone lo revisa cada 30 segundos mientras la app está abierta y te avisa de lo nuevo.")
-                    InputField(label: "https://raw.githubusercontent.com/tu-usuario/…/tareas.json", text: $monitorDraft)
-                        .textInputAutocapitalization(.never).keyboardType(.URL)
-                    Toggle(isOn: Binding(get: { store.monitorEnabled },
-                                         set: { store.configureMonitor(url: monitorDraft, enabled: $0, watchGmail: store.watchGmail) })) {
-                        VStack(alignment: .leading) { Text("Vigilar el manifiesto"); Muted("Estado: \(store.monitorStatus)") }
+                    HStack { Image(systemName: "desktopcomputer").foregroundColor(OCColor.agentBuild); TitleText("Tu computadora") }
+                    if ISyMCPStore.shared.isPaired {
+                        Toggle(isOn: Binding(get: { store.watchComputer }, set: { store.setWatchComputer($0) })) {
+                            VStack(alignment: .leading) {
+                                Text("Avisarme de pedidos y tareas")
+                                Muted("Mientras la app está abierta, revisa \(ISyMCPStore.shared.displayName) cada 30 segundos.")
+                            }
+                        }
+                    } else {
+                        Muted("Agrega tu computadora en Tus computadoras para recibir sus avisos aquí.")
                     }
                     Toggle(isOn: Binding(get: { store.watchGmail },
                                          set: { store.configureMonitor(url: monitorDraft, enabled: store.monitorEnabled, watchGmail: $0) })) {
@@ -1689,9 +1692,18 @@ public struct AssistantOptionsSectionView: View {
                             Muted(store.granted(.gmail) ? "Revisa Gmail cada minuto" : "Requiere conectar Gmail")
                         }
                     }
-                    if monitorDraft != store.monitorURL {
-                        PrimaryButton(title: "Guardar dirección") {
-                            store.configureMonitor(url: monitorDraft, enabled: store.monitorEnabled, watchGmail: store.watchGmail)
+                    if store.developerMode {
+                        Muted("Manifiesto JSON (técnico): el daemon de tu PC publica sus tareas en un archivo y el iPhone lo revisa cada 30 segundos.")
+                        InputField(label: "https://raw.githubusercontent.com/tu-usuario/…/tareas.json", text: $monitorDraft)
+                            .textInputAutocapitalization(.never).keyboardType(.URL)
+                        Toggle(isOn: Binding(get: { store.monitorEnabled },
+                                             set: { store.configureMonitor(url: monitorDraft, enabled: $0, watchGmail: store.watchGmail) })) {
+                            VStack(alignment: .leading) { Text("Vigilar el manifiesto"); Muted("Estado: \(store.monitorStatus)") }
+                        }
+                        if monitorDraft != store.monitorURL {
+                            PrimaryButton(title: "Guardar dirección") {
+                                store.configureMonitor(url: monitorDraft, enabled: store.monitorEnabled, watchGmail: store.watchGmail)
+                            }
                         }
                     }
                 }

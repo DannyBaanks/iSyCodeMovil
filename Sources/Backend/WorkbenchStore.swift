@@ -575,6 +575,74 @@ public final class WorkbenchStore: ObservableObject {
         }
     }
     
+    /// The computers this iPhone remembers, one per kind of link (OpenCode, Codex, Grok), for the
+    /// "Tus computadoras" list. Tokens and passwords stay in the Keychain; only where it is comes out.
+    public func storedComputerLinks() async -> [StoredComputerLink] {
+        var links: [StoredComputerLink] = []
+        if let value = try? await pairingStore.load() {
+            links.append(StoredComputerLink(kind: .opencode, host: value.host, port: value.port, directory: value.directory))
+        }
+        if let value = try? await codexPairingStore.load() {
+            links.append(StoredComputerLink(kind: .codex, host: value.host, port: value.port, directory: value.directory))
+        }
+        if let value = try? await grokPairingStore.load() {
+            links.append(StoredComputerLink(kind: .grok, host: value.host, port: value.port, directory: value.directory))
+        }
+        return links
+    }
+
+    /// The link that is answering in the chat right now, if the chat runs on a computer.
+    public var activeComputerLink: StoredComputerLink? {
+        guard backendMode == .remote, let pairing = activeRemotePairing, let type = activeRemoteBackendType else { return nil }
+        switch pairing {
+        case .openCode(let value):
+            return StoredComputerLink(kind: type, host: value.host, port: value.port, directory: value.directory)
+        case .codex(let value):
+            return StoredComputerLink(kind: type, host: value.host, port: value.port, directory: value.directory)
+        case .grok(let value):
+            return StoredComputerLink(kind: type, host: value.host, port: value.port, directory: value.directory)
+        case .remote(let value):
+            return StoredComputerLink(kind: type, host: value.host, port: value.port, directory: value.directory)
+        }
+    }
+
+    /// Makes a remembered computer the one that answers, without pasting its link again.
+    public func connectStoredComputer(_ kind: RemoteBackendType) async {
+        switch kind {
+        case .codex:
+            if let codex = try? await codexPairingStore.load() {
+                await connectRemote(pairing: .codex(codex), backendType: .codex)
+            }
+        case .grok:
+            if let grok = try? await grokPairingStore.load() {
+                await connectRemote(pairing: .grok(grok), backendType: .grok)
+            }
+        default:
+            if let stored = try? await pairingStore.load() {
+                let pairing = OpenCodePairing(
+                    host: stored.host,
+                    port: stored.port,
+                    username: stored.username,
+                    password: stored.password,
+                    directory: stored.directory
+                )
+                await connectRemote(pairing: .openCode(pairing), backendType: .opencode)
+            }
+        }
+    }
+
+    /// Forgets one remembered computer. If it is the one answering, the chat disconnects first.
+    public func forgetStoredComputer(_ kind: RemoteBackendType) async {
+        if activeComputerLink?.kind == kind || (activeComputerLink?.kind == .openisy && kind == .opencode) {
+            await disconnect()
+        }
+        switch kind {
+        case .codex: try? await codexPairingStore.clear()
+        case .grok: try? await grokPairingStore.clear()
+        default: try? await pairingStore.clear()
+        }
+    }
+
     public func hasStoredPairing() async -> Bool {
         let hasOpenCodePairing = await pairingStore.hasStoredPairing()
         let hasCodexPairing = await codexPairingStore.hasStoredPairing()

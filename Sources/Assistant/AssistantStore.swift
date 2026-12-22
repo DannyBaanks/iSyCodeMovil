@@ -70,6 +70,10 @@ public final class AssistantStore: ObservableObject {
     @Published public private(set) var monitorEnabled = UserDefaults.standard.bool(forKey: "assistant.monitorEnabled") {
         didSet { UserDefaults.standard.set(monitorEnabled, forKey: "assistant.monitorEnabled") }
     }
+    /// Notices from the computer paired with ISyMCP: a request that waits for permission, a new task.
+    @Published public private(set) var watchComputer = UserDefaults.standard.bool(forKey: "assistant.watchComputer") {
+        didSet { UserDefaults.standard.set(watchComputer, forKey: "assistant.watchComputer") }
+    }
     @Published public private(set) var watchGmail = UserDefaults.standard.bool(forKey: "assistant.watchGmail") {
         didSet { UserDefaults.standard.set(watchGmail, forKey: "assistant.watchGmail") }
     }
@@ -521,17 +525,50 @@ public final class AssistantStore: ObservableObject {
         guard !showingSample else { return }
         monitorTask?.cancel()
         let manifestOn = monitorEnabled && !monitorURL.isEmpty
-        guard manifestOn || watchGmail else { monitorStatus = "Apagado"; return }
+        let computerOn = watchComputer
+        guard manifestOn || watchGmail || computerOn else { monitorStatus = "Apagado"; return }
         monitorTask = Task { [weak self] in
             var tick = 0
             while !Task.isCancelled {
                 guard let self else { return }
+                if computerOn { await self.pollComputer() }
                 if manifestOn { await self.pollManifest() }
                 if self.watchGmail, tick % 2 == 0 { await self.pollGmail() }
                 tick += 1
                 try? await Task.sleep(nanoseconds: 30_000_000_000)
             }
         }
+    }
+
+    public func setWatchComputer(_ on: Bool) {
+        watchComputer = on
+        if on && !notificationsAllowed { requestNotifications() }
+        restartMonitor()
+    }
+
+    /// Reads the paired computer and tells the person about what is new since the last look.
+    private func pollComputer() async {
+        let computer = ISyMCPStore.shared
+        guard computer.isPaired else { return }
+        await computer.refresh()
+        let firstRun = !defaults.bool(forKey: "assistant.computerPrimed")
+        var seen = Set(defaults.stringArray(forKey: "assistant.seenComputerItems") ?? [])
+        var fresh: [(id: String, title: String, body: String)] = []
+        for request in computer.openRequests where !seen.contains("req:\(request.id)") {
+            seen.insert("req:\(request.id)")
+            fresh.append(("req_\(request.id.replacingOccurrences(of: "|", with: "_"))", request.headline, "En \(computer.displayName). Abre iSyCode para permitirlo o no."))
+        }
+        for task in computer.recentTasks {
+            guard let id = task["id"] as? String, !seen.contains("task:\(id)") else { continue }
+            seen.insert("task:\(id)")
+            let title = (task["title"] as? String) ?? (task["prompt"] as? String) ?? "Tarea nueva"
+            fresh.append(("task_\(id)", "Tarea en \(computer.displayName)", String(title.prefix(200))))
+        }
+        if !firstRun {
+            for item in fresh { notify(id: item.id, title: item.title, body: item.body) }
+        }
+        defaults.set(Array(seen.prefix(400)), forKey: "assistant.seenComputerItems")
+        defaults.set(true, forKey: "assistant.computerPrimed")
     }
 
     private func pollManifest() async {

@@ -729,6 +729,13 @@ struct PairingOfferSummary {
     let notice: String
 
     init(link: String) throws {
+        if let isymcp = ISyMCPPairingLink.parse(link) {
+            kind = "ISyMCP en tu computadora"
+            hostLine = URL(string: isymcp.server)?.host ?? isymcp.server
+            directory = ""
+            notice = "El asistente se queda en este iPhone y usa las herramientas de tu computadora por Tailscale. Te pediremos Face ID para emparejar."
+            return
+        }
         if SandboxPairing.isPairingLink(link) {
             let sandbox = try SandboxPairing.parse(link)
             kind = "Sandbox en la computadora"
@@ -781,7 +788,7 @@ public struct PairingConfirmSheet: View {
     public var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
-                Text("¿Conectar este equipo?")
+                Text("¿Conectar esta computadora?")
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundColor(OCColor.textPrimary)
                 if let parseError {
@@ -798,7 +805,9 @@ public struct PairingConfirmSheet: View {
                 } else if let summary {
                     offerRow("Tipo", summary.kind)
                     offerRow("Equipo", summary.hostLine)
-                    offerRow("Carpeta", summary.directory.isEmpty ? "La carpeta donde corriste el comando" : summary.directory)
+                    if ISyMCPPairingLink.parse(link) == nil {
+                        offerRow("Carpeta", summary.directory.isEmpty ? "La carpeta donde corriste el comando" : summary.directory)
+                    }
                     Text(summary.notice)
                         .font(.system(size: 15))
                         .foregroundColor(OCColor.textSecondary)
@@ -806,7 +815,11 @@ public struct PairingConfirmSheet: View {
                     Button {
                         let pending = link
                         store.offeredPairingLink = nil
-                        Task { await store.connectRemote(pending) }
+                        if let isymcp = ISyMCPPairingLink.parse(pending) {
+                            Task { await ISyMCPStore.shared.pair(link: isymcp) }
+                        } else {
+                            Task { await store.connectRemote(pending) }
+                        }
                     } label: {
                         Text("Conectar")
                             .font(.system(size: 16, weight: .semibold))

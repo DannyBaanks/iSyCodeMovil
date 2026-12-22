@@ -89,7 +89,9 @@ public struct GUSFloatingAdvisorButton: View {
         case .myAgents:
             return "GUS · Mis agentes"
         case .connections:
-            return "GUS · Conexiones"
+            return "GUS · Computadoras"
+        case .connectors:
+            return "GUS · Conectores"
         case .google:
             return "GUS · Google"
         default:
@@ -283,7 +285,9 @@ public struct GUSContextualSheet: View {
         case .myAgents:
             return "Mis agentes y contratos (.isyagent.json)"
         case .connections:
-            return "Conexiones (iPhone local e ISyMCP)"
+            return "Tus computadoras (ISyMCP y agentes en la PC)"
+        case .connectors:
+            return "Conectores y permisos de herramientas"
         case .google:
             return "Google Workspace y Memoria"
         case .browser:

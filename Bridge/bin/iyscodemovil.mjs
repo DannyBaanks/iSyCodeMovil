@@ -10,6 +10,7 @@ import { assertGrokTransport, startGrokLink } from "./grok_bridge.mjs";
 import { assertSandboxTransport, startSandboxLink } from "./sandbox_bridge.mjs";
 import { runContextCommand } from "./context_cli.mjs";
 import { runNotifyCommand, runTasksCommand } from "./notify_cli.mjs";
+import { printPairing } from "./terminal_qr.mjs";
 
 const RUNTIMES = {
     opencode: {
@@ -308,10 +309,7 @@ export async function main(args = process.argv.slice(2), env = process.env) {
         console.log("WARNING: no private-routable IPv4 (RFC1918) was found.");
         console.log("Connect both devices to the same Wi-Fi/LAN and retry.");
     }
-    console.log("");
-    console.log("paste this into the iPhone app:");
-    console.log("");
-    console.log(pairing);
+    printPairing(pairing);
     console.log("");
     console.log("Keep this terminal open. Ctrl+C stops the link.");
     console.log("────────────────────────────────────────");

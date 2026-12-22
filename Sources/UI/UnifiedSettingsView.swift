@@ -18,7 +18,7 @@ public struct UnifiedSettingsView: View {
 
     public var body: some View {
         // Ordered like the Claude and ChatGPT settings: account, models, personalization,
-        // connected apps, permissions, and the technical options last.
+        // connectors and computers, permissions, and the technical options last.
         List {
             Section("Cuenta") {
                 HStack {
@@ -98,23 +98,30 @@ public struct UnifiedSettingsView: View {
                 }
             }
 
-            Section("Apps conectadas") {
+            Section {
+                NavigationLink {
+                    ConnectorsView()
+                } label: {
+                    Label("Conectores", systemImage: "puzzlepiece.extension")
+                }
+                .accessibilityIdentifier("settings-connectors")
+
+                NavigationLink {
+                    ComputersView()
+                } label: {
+                    Label("Tus computadoras", systemImage: "desktopcomputer")
+                }
+                .accessibilityIdentifier("settings-computers")
+
                 Button {
                     router.openGoogle()
                 } label: {
                     Label("Gmail, Calendar, Drive y más", systemImage: "envelope")
                 }
-
-                MobileHostPairingSection()
-                    .environmentObject(hostStore)
-                    .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
-                    .listRowBackground(Color.clear)
-
-                Button {
-                    router.showRemotePairingSheet = true
-                } label: {
-                    Label("Conectar Codex, Grok u OpenCode con un enlace", systemImage: "link")
-                }
+            } header: {
+                Text("Apps conectadas")
+            } footer: {
+                Text("Elige qué puede usar el asistente y cuándo te pregunta.")
             }
 
             Section("Permisos y avisos") {
@@ -127,7 +134,7 @@ public struct UnifiedSettingsView: View {
                 Button {
                     showAssistantOptionsSheet = true
                 } label: {
-                    Label("Notificaciones y avisos de tu computadora", systemImage: "bell")
+                    Label("Avisos de tu computadora y del correo", systemImage: "bell")
                 }
             }
 
@@ -163,6 +170,15 @@ public struct UnifiedSettingsView: View {
                 if assistant.developerMode {
                     NavigationLink("Registro técnico de eventos") {
                         AssistantLogSectionView()
+                    }
+                    NavigationLink("Servidor de conversaciones (PIN)") {
+                        List {
+                            MobileHostPairingSection()
+                                .environmentObject(hostStore)
+                                .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                                .listRowBackground(Color.clear)
+                        }
+                        .navigationTitle("Servidor de conversaciones")
                     }
                     LabeledContent("Modo de backend", value: store.backendMode.rawValue)
                     LabeledContent("Estado de conexión", value: store.connectionStatus.isEmpty ? "—" : store.connectionStatus)

@@ -20,11 +20,24 @@ public struct ActiveSessionView: View {
         store.backendMode == .remote && sessionState.selectedModel?.route == "grok"
     }
 
+    private var activeComputerLabel: String? {
+        guard let link = store.activeComputerLink else { return nil }
+        return ComputerNames.display(id: link.id, reported: nil, fallback: link.kind.displayName)
+    }
+
+    /// The computer that answers in this chat, shown under the model like "● Laptop de Daniel".
+    private var activeComputerName: String? {
+        guard let link = store.activeComputerLink, store.connectionHealth == .connected else { return nil }
+        return ComputerNames.display(id: link.id, reported: nil, fallback: "\(link.kind.displayName) en \(link.host)")
+    }
+
     private var sessionStatusLabel: String {
         if sessionState.pendingPermission != nil { return "Esperando tu permiso" }
         if sessionState.pendingQuestion != nil { return "Esperando tu respuesta" }
         if store.isConnecting || store.connectionHealth == .connecting { return "Conectando" }
-        if store.backendMode == .remote && store.connectionHealth == .disconnected { return "Sin conexión" }
+        if store.backendMode == .remote && store.connectionHealth == .disconnected {
+            return activeComputerLabel.map { "\($0) sin conexión" } ?? "Sin conexión"
+        }
         if sessionState.isProcessing { return "Trabajando" }
         if store.backendMode == .native {
             return store.sandboxUsesLiveModel ? "En este iPhone" : "Guion de demo"
@@ -74,6 +87,7 @@ public struct ActiveSessionView: View {
             ZStack {
                 if store.backendMode == .remote && store.connectionHealth == .disconnected {
                     ConnectionLostBanner(
+                        computerName: activeComputerLabel,
                         isReconnecting: store.isConnecting,
                         onReconnect: { Task { await store.reconnect() } }
                     )
@@ -183,8 +197,8 @@ public struct ActiveSessionView: View {
             ToolbarItem(placement: .principal) {
                 ModelTitleButton(
                     title: ModelDisplayName.short(sessionState.selectedModel?.name) ?? "Elige un modelo",
-                    status: sessionStatusTint == nil ? nil : sessionStatusLabel,
-                    statusTint: sessionStatusTint
+                    status: sessionStatusTint == nil ? activeComputerName : sessionStatusLabel,
+                    statusTint: sessionStatusTint ?? (activeComputerName == nil ? nil : OCColor.success)
                 ) {
                     sessionState.showModelPicker = true
                 }
@@ -896,32 +910,42 @@ private struct ChatActivityBar: View {
 }
 
 struct ConnectionLostBanner: View {
+    let computerName: String?
     let isReconnecting: Bool
     let onReconnect: () -> Void
-    
+    /// Tries again by itself a few times (after 2, 5 and 15 s) before leaving it to the person.
+    @State private var attempts = 0
+    @State private var retryTask: Task<Void, Never>?
+    private static let delays: [UInt64] = [2, 5, 15]
+
     var body: some View {
         HStack(spacing: OCSpacing.base) {
-            Image(systemName: "wifi.exclamationmark")
+            Image(systemName: isReconnecting || attempts < Self.delays.count ? "arrow.triangle.2.circlepath" : "wifi.exclamationmark")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(OCColor.warning)
-            
-            Text(isReconnecting ? "Reconectando…" : "Conexión perdida")
+                .accessibilityHidden(true)
+
+            Text(message)
                 .font(OCTypography.control)
                 .foregroundColor(OCColor.textPrimary)
-            
+                .lineLimit(2)
+
             Spacer()
-            
+
             if isReconnecting {
                 ProgressView()
                     .scaleEffect(0.7)
             } else {
-                Button("Reconectar", action: onReconnect)
-                    .font(OCTypography.controlMono)
-                    .foregroundColor(OCColor.warning)
+                Button("Reconectar") {
+                    attempts = Self.delays.count
+                    onReconnect()
+                }
+                .font(OCTypography.controlMono)
+                .foregroundColor(OCColor.warning)
             }
         }
         .padding(.horizontal, OCSpacing.contentMargin)
-        .frame(height: 38)
+        .frame(minHeight: 38)
         .background(OCColor.warning.opacity(0.10))
         .overlay(
             Rectangle()
@@ -930,6 +954,34 @@ struct ConnectionLostBanner: View {
             alignment: .bottom
         )
         .ocBlurReplaceTransition()
+        .accessibilityElement(children: .combine)
+        .onAppear(perform: scheduleRetry)
+        .onChange(of: isReconnecting) { reconnecting in
+            if !reconnecting { scheduleRetry() }
+        }
+        .onDisappear {
+            retryTask?.cancel()
+            retryTask = nil
+        }
+    }
+
+    private var message: String {
+        let who = computerName ?? "Tu computadora"
+        if isReconnecting { return "Reconectando con \(who)…" }
+        if attempts < Self.delays.count { return "\(who) se desconectó. Reintentando…" }
+        return "\(who) no responde. Revisa que la terminal siga abierta."
+    }
+
+    private func scheduleRetry() {
+        guard attempts < Self.delays.count, retryTask == nil else { return }
+        let delay = Self.delays[attempts]
+        retryTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
+            retryTask = nil
+            guard !Task.isCancelled, !isReconnecting else { return }
+            attempts += 1
+            onReconnect()
+        }
     }
 }
 
