@@ -39,7 +39,7 @@ public final class CompositeToolExecutor: ToolExecutor, @unchecked Sendable {
     private static let companionPrefixes = [
         "gmail.", "googlecalendar.", "googletasks.", "googledrive.", "googledocs.", "googlecontacts.",
         "googlesheets.", "googleclassroom.", "notifications.", "shortcuts.", "browser_",
-        "python_eval", "isymcp_", "l1_", "importar_catalogo_csv", "secret_vault_", "learn_action_"
+        "python_eval", "isymcp_", "mcp_", "l1_", "importar_catalogo_csv", "secret_vault_", "learn_action_"
     ]
 
     @Sendable public static func isCompanionTool(_ name: String) -> Bool {
