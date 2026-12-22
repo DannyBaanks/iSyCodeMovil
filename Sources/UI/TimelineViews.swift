@@ -1428,6 +1428,12 @@ public struct PermissionView: View {
         self.onSequence = onSequence
     }
 
+    /// Tools of the computer that change something sign with the Face ID key.
+    private var asksFaceID: Bool {
+        guard let tool = event.permissionTool else { return false }
+        return ISyMCPToolRunner.tool(named: tool)?.changesSomething == true || tool == "isymcp_respond_task"
+    }
+
     public var body: some View {
         let isCodex = event.permissionTool?.hasPrefix("Codex") == true
         let isGrok = event.permissionTool?.hasPrefix("Grok") == true
@@ -1500,7 +1506,8 @@ public struct PermissionView: View {
             VStack(spacing: OCSpacing.base) {
                 HStack(spacing: OCSpacing.base) {
                     Button(action: onAllow) {
-                        Text("Permitir una vez")
+                        Label("Permitir una vez", systemImage: asksFaceID ? "faceid" : "checkmark")
+                            .labelStyle(PermissionButtonLabelStyle(showsIcon: asksFaceID))
                             .font(OCTypography.control)
                             .foregroundColor(OCColor.onAccent)
                             .frame(maxWidth: .infinity)
@@ -1533,7 +1540,7 @@ public struct PermissionView: View {
                 // al terminar el turno vuelve a pedir permiso. No es "siempre".
                 if let onSequence, event.permissionTool?.hasPrefix("iphone_") == true {
                     Button(action: onSequence) {
-                        Text("Permitir secuencia WDA por esta tarea")
+                        Text("Permitir varias acciones en el iPhone")
                             .font(OCTypography.control)
                             .foregroundColor(OCColor.textPrimary)
                             .frame(maxWidth: .infinity)
@@ -1548,7 +1555,7 @@ public struct PermissionView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("permission-allow-sequence")
 
-                    Text("Autoriza una secuencia acotada (hasta 12 acciones o 3 minutos) solo para herramientas WDA en esta tarea. Puedes revocarla en cualquier momento desde la barra superior.")
+                    Text("Hasta 12 acciones o 3 minutos en otras apps de este iPhone, solo en esta tarea. Puedes quitar el permiso desde la barra de arriba.")
                         .font(OCTypography.meta)
                         .foregroundColor(OCColor.textFaint)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1573,7 +1580,15 @@ public struct PermissionView: View {
                 }
 
                 Menu {
-                    Button(isLimitedRemote ? "Permitir en esta sesión" : "Permitir siempre", action: onPersistent)
+                    Button(isLimitedRemote ? "Permitir en esta sesión" : "Permitir siempre") {
+                        // For connector tools, "siempre" is kept in Conectores, where it can be taken back.
+                        if let tool = event.permissionTool, !isLimitedRemote,
+                           let connector = ToolPolicy.connectorID(for: tool),
+                           connector == ToolPolicy.computerID || connector.hasPrefix(ToolPolicy.mcpPrefix) {
+                            ToolPolicy.setChoice(.always, for: tool)
+                        }
+                        onPersistent()
+                    }
                 } label: {
                     Label(isLimitedRemote ? "Aprobación de sesión…" : "Más opciones de permiso…", systemImage: "ellipsis.circle")
                         .font(OCTypography.control)
@@ -1817,5 +1832,17 @@ public struct ToolStepsCarouselView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// "Permitir una vez" with the Face ID glyph only where Face ID will actually be asked.
+struct PermissionButtonLabelStyle: LabelStyle {
+    let showsIcon: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            if showsIcon { configuration.icon }
+            configuration.title
+        }
     }
 }

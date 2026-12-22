@@ -74,7 +74,7 @@ public struct ConnectionsView: View {
                 await isymcp.refresh()
             }
         }
-        .navigationTitle("Conexiones")
+        .navigationTitle("Conexiones avanzadas")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             loopback.refreshState()
@@ -302,7 +302,7 @@ public struct ConnectionsView: View {
                     .autocorrectionDisabled()
                     .font(.system(size: 13.5, design: .monospaced))
 
-                TextField("Código de 6 caracteres (isymcp phone pair)", text: $isymcpCodeInput)
+                TextField("Código de emparejamiento (ABCD-EFGH)", text: $isymcpCodeInput)
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .font(.system(size: 14, design: .monospaced))

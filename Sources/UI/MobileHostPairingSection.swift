@@ -166,11 +166,6 @@ public struct MobileHostPairingSection: View {
             connectionRow("Key ID", value: credential.keyID, icon: "key.fill")
             connectionRow("Vence", value: credential.expirationDate?.formatted(date: .abbreviated, time: .shortened) ?? credential.expiresAt, icon: "clock")
 
-            Label("Sesiones y ejecución remota: próximamente", systemImage: "sparkles")
-                .font(OCTypography.pillLabel)
-                .foregroundColor(OCColor.textFaint)
-                .padding(.top, 2)
-
             HStack {
                 Button("Olvidar en este iPhone", role: .destructive) {
                     Task { await hostStore.forgetCredential() }

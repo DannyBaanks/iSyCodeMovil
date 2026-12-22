@@ -331,7 +331,7 @@ public struct ChatSidebarView: View {
                     Text("Tu cuenta")
                         .font(.subheadline.weight(.medium))
                         .foregroundColor(OCColor.textPrimary)
-                    Text("Ajustes, Google, memoria y más")
+                    Text("Ajustes, conectores, computadoras y más")
                         .font(.caption)
                         .foregroundColor(OCColor.textFaint)
                         .lineLimit(1)
@@ -347,7 +347,7 @@ public struct ChatSidebarView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Tu cuenta: ajustes, Google, memoria y más")
+        .accessibilityLabel("Tu cuenta: ajustes, conectores, computadoras y más")
         .accessibilityIdentifier("sidebar-account")
     }
 }
@@ -372,7 +372,8 @@ private struct SidebarMoreSheet: View {
                 Section("Tus apps") {
                     row("Google", symbol: "person.crop.circle.badge.checkmark", id: "google") { router in router.openGoogle() }
                     row("Lo que recuerdo de ti", symbol: "books.vertical", id: "memory") { router in router.openGoogle(subtab: .memory) }
-                    row("Tu computadora y conexiones", symbol: "desktopcomputer", id: "connections") { router in router.openConnections() }
+                    row("Conectores", symbol: "puzzlepiece.extension", id: "connectors") { router in router.openConnectors() }
+                    row("Tus computadoras", symbol: "desktopcomputer", id: "connections") { router in router.openConnections() }
                     row("Proyectos", symbol: "folder", id: "projects") { router in router.openProjects() }
                 }
                 Section("Herramientas") {
