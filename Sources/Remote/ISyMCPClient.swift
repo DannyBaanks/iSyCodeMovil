@@ -302,7 +302,7 @@ public final class ISyMCPStore: ObservableObject {
     @Published public private(set) var shellGateOpen: Bool = false
     @Published public private(set) var agentsGateOpen: Bool = false
     /// The computer's own name (its hostname), as ISyMCP reports it.
-    @Published public private(set) var computerName: String?
+    @Published public private(set) var computerName: String? = UserDefaults.standard.string(forKey: "isymcp.phone.computerName")
     /// What an agent asked to do on the computer and the computer said no to, newest first.
     @Published public private(set) var pendingRequests: [ISyMCPPendingRequest] = []
     /// Tools this computer offers to the assistant on the iPhone (empty on older ISyMCP).
@@ -563,7 +563,7 @@ public final class ISyMCPStore: ObservableObject {
                 "/v1/taint/clear",
                 body: [:],
                 key: .approve,
-                reason: "Limpiar marca de contenido externo (taint) en ISyMCP"
+                reason: "Quitar el aviso de contenido de internet en \(displayName)"
             )
             errorMessage = nil
             await refresh()

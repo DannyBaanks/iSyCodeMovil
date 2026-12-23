@@ -117,11 +117,17 @@ public final class MCPConnectorStore: ObservableObject {
     // MARK: Screens
 
     /// Adds a server by its address. If it asks to sign in, opens the sign-in page; a token typed by the person also works.
-    public func add(url raw: String, name: String?, token: String?) async {
+    /// An address that is already in the list is tried again instead of being added twice.
+    /// Returns the connector's slug, or nil when the address is not valid.
+    @discardableResult
+    public func add(url raw: String, name: String?, token: String?) async -> String? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: text), url.scheme?.lowercased() == "https", let host = url.host else {
             message = MCPClientError(.badURL, text).errorDescription
-            return
+            return nil
+        }
+        if let known = connectors.first(where: { $0.url == url.absoluteString }) {
+            return await tryAgain(known, name: name, token: token)
         }
         var slug = MCPToolNaming.slug(from: (name?.isEmpty == false ? name! : host.replacingOccurrences(of: "mcp.", with: "")))
         var n = 2
@@ -153,7 +159,7 @@ public final class MCPConnectorStore: ObservableObject {
             }
             connector.tools = tools
             update(connector)
-            message = "\(connector.name) quedó conectado con \(tools.count) herramientas."
+            message = "\(connector.name) quedó conectado con \(tools.count == 1 ? "1 herramienta" : "\(tools.count) herramientas")."
         } catch let error as MCPClientError where error.kind == .needsSignIn {
             connector.usesSignIn = true
             update(connector)
@@ -163,6 +169,22 @@ public final class MCPConnectorStore: ObservableObject {
             update(connector)
             message = error.localizedDescription
         }
+        return slug
+    }
+
+    /// The person typed the address of a connector they already have: keep it, with the new name or token.
+    private func tryAgain(_ connector: MCPConnector, name: String?, token: String?) async -> String {
+        let slug = connector.slug
+        if let name, !name.isEmpty { rename(slug, to: name) }
+        let cleanToken = token?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !cleanToken.isEmpty {
+            await Self.saveAuth(MCPConnectorAuth(accessToken: cleanToken), slug: slug)
+        }
+        await refresh(slug)
+        if let now = connectors.first(where: { $0.slug == slug }), now.lastError != nil {
+            if now.usesSignIn && cleanToken.isEmpty { await signIn(slug: slug) } else { message = now.lastError }
+        }
+        return slug
     }
 
     /// Reads the server's tools again.
@@ -226,7 +248,7 @@ public final class MCPConnectorStore: ObservableObject {
             message = nil
             await refresh(slug)
             if let done = connectors.first(where: { $0.slug == slug }), done.lastError == nil {
-                message = "\(done.name) quedó conectado con \(done.tools.count) herramientas."
+                message = "\(done.name) quedó conectado con \(done.tools.count == 1 ? "1 herramienta" : "\(done.tools.count) herramientas")."
             }
         } catch {
             if var failed = connectors.first(where: { $0.slug == slug }) {

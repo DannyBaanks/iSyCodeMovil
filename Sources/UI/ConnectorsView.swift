@@ -23,16 +23,18 @@ public struct ConnectorsView: View {
             }
 
             Section("Conectados") {
-                NavigationLink {
-                    GoogleConnectorDetailView(version: $version)
-                } label: {
-                    ConnectorRow(
-                        icon: AnyView(Text("G").font(.headline.weight(.bold)).foregroundColor(.blue)),
-                        title: "Google",
-                        subtitle: googleSubtitle,
-                        connectorID: ToolPolicy.googleID,
-                        version: $version
-                    )
+                if googleConnected {
+                    NavigationLink {
+                        GoogleConnectorDetailView(version: $version)
+                    } label: {
+                        ConnectorRow(
+                            icon: AnyView(Text("G").font(.headline.weight(.bold)).foregroundColor(.blue)),
+                            title: "Google",
+                            subtitle: googleSubtitle,
+                            connectorID: ToolPolicy.googleID,
+                            version: $version
+                        )
+                    }
                 }
 
                 if isymcp.isPaired {
@@ -42,7 +44,7 @@ public struct ConnectorsView: View {
                         ConnectorRow(
                             icon: AnyView(Image(systemName: "desktopcomputer")),
                             title: isymcp.displayName,
-                            subtitle: isymcp.remoteTools.isEmpty ? "Tu computadora por ISyMCP" : "ISyMCP · \(isymcp.remoteTools.count) herramientas",
+                            subtitle: isymcp.remoteTools.isEmpty ? "Tu computadora por ISyMCP" : "ISyMCP · \(ToolCount.text(isymcp.remoteTools.count))",
                             connectorID: ToolPolicy.computerID,
                             version: $version
                         )
@@ -55,7 +57,7 @@ public struct ConnectorsView: View {
                     ConnectorRow(
                         icon: AnyView(Image(systemName: "iphone")),
                         title: "Este iPhone",
-                        subtitle: "Archivos, recordatorios, atajos y navegador",
+                        subtitle: "Avisos, atajos y navegador",
                         connectorID: ToolPolicy.iphoneID,
                         version: $version
                     )
@@ -68,7 +70,7 @@ public struct ConnectorsView: View {
                         ConnectorRow(
                             icon: AnyView(Image(systemName: "globe")),
                             title: connector.name,
-                            subtitle: connector.lastError != nil ? "Necesita atención" : "Servidor MCP · \(connector.tools.count) herramientas",
+                            subtitle: connector.lastError != nil ? "Necesita atención" : "Servidor MCP · \(ToolCount.text(connector.tools.count))",
                             connectorID: connector.policyID,
                             version: $version
                         )
@@ -77,6 +79,14 @@ public struct ConnectorsView: View {
             }
 
             Section {
+                if !googleConnected {
+                    NavigationLink {
+                        GoogleConnectorDetailView(version: $version)
+                    } label: {
+                        Label("Conectar Google", systemImage: "envelope")
+                    }
+                    .accessibilityIdentifier("connectors-add-google")
+                }
                 Button {
                     showAddMCP = true
                 } label: {
@@ -134,11 +144,20 @@ public struct ConnectorsView: View {
         }
     }
 
+    private var googleConnected: Bool {
+        assistant.enabledServices.contains { assistant.granted($0) }
+    }
+
     private var googleSubtitle: String {
         let services = assistant.enabledServices.filter { assistant.granted($0) }
         if services.isEmpty { return "Sin conectar" }
         return services.prefix(3).map(\.title).joined(separator: ", ") + (services.count > 3 ? " y más" : "")
     }
+}
+
+/// "1 herramienta", "23 herramientas".
+enum ToolCount {
+    static func text(_ count: Int) -> String { count == 1 ? "1 herramienta" : "\(count) herramientas" }
 }
 
 /// A connector in the list, with its switch.
@@ -289,25 +308,22 @@ struct MCPConnectorDetailView: View {
                     }
                 }
 
-                Section {
-                    if mcp.busySlug == slug {
+                if mcp.busySlug == slug {
+                    Section("Herramientas") {
                         HStack { ProgressView(); Text("Leyendo herramientas…").font(.subheadline) }
-                    } else if connector.tools.isEmpty {
+                    }
+                } else if connector.tools.isEmpty {
+                    Section("Herramientas") {
                         Text("Sin herramientas todavía.").font(.footnote).foregroundColor(OCColor.textSecondary)
                     }
-                    ForEach(connector.tools) { tool in
-                        ToolPolicyRow(
-                            title: tool.title ?? tool.name,
-                            detail: tool.readOnly ? "Solo lee" : "Cambia algo · te pregunta antes",
-                            toolName: connector.modelToolName(tool),
-                            version: $version
-                        )
-                    }
-                } header: {
-                    Text("Herramientas")
-                } footer: {
-                    Text("Siempre: no te pregunta. Preguntar: te muestra una tarjeta antes. No: el asistente no la ve.")
                 }
+                ToolPolicySections(
+                    items: connector.tools.map {
+                        .init(id: connector.modelToolName($0), title: $0.title ?? $0.name, changesSomething: !$0.readOnly)
+                    },
+                    changesDetail: "",
+                    version: $version
+                )
 
                 Section {
                     Button {
@@ -391,6 +407,7 @@ struct AddMCPConnectorSheet: View {
                     }
                 }
             }
+            .onAppear { mcp.message = nil }
             .navigationTitle("Agregar conector")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -405,9 +422,10 @@ struct AddMCPConnectorSheet: View {
                             working = true
                             mcp.message = nil
                             Task {
-                                await mcp.add(url: url, name: name, token: token)
+                                let slug = await mcp.add(url: url, name: name, token: token)
                                 working = false
-                                if let added = mcp.connectors.last, added.lastError == nil, !added.tools.isEmpty {
+                                // Only the connector just added counts: closing on any other one would hide the error.
+                                if let added = mcp.connectors.first(where: { $0.slug == slug }), added.lastError == nil, !added.tools.isEmpty {
                                     dismiss()
                                 }
                             }

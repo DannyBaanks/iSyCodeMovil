@@ -5,6 +5,9 @@ import UIKit
 #if canImport(VisionKit) && canImport(UIKit)
 import VisionKit
 #endif
+#if canImport(AVFoundation)
+import AVFoundation
+#endif
 
 /// One computer in "Tus computadoras", whatever kind of link it came from.
 enum ComputerEntry: Identifiable, Equatable {
@@ -245,7 +248,7 @@ struct ComputerRow: View {
                 return RowState(text: "Comprobando…", tint: OCColor.warning, action: nil)
             }
             let tools = isymcp.remoteTools.count
-            let detail = tools > 0 ? "\(tools) herramientas para el asistente" : "Lista para el asistente"
+            let detail = tools > 0 ? "\(ToolCount.text(tools)) para el asistente" : "Lista para el asistente"
             return RowState(text: "Conectada · \(detail)", tint: OCColor.success, action: nil)
         case .agent(let link):
             let active = store.activeComputerLink?.id == link.id
@@ -488,25 +491,18 @@ struct ComputerDetailView: View {
             }
         }
 
-        Section {
-            if isymcp.remoteTools.isEmpty {
+        if isymcp.remoteTools.isEmpty {
+            Section("Herramientas") {
                 Text("Actualiza ISyMCP en tu computadora para usar sus herramientas desde aquí.")
                     .font(.footnote)
                     .foregroundColor(OCColor.textSecondary)
-            } else {
-                ForEach(isymcp.remoteTools) { tool in
-                    ToolPolicyRow(
-                        title: tool.title,
-                        detail: tool.changesSomething ? "Cambia algo · pide Face ID" : "Solo lee",
-                        toolName: tool.toolName,
-                        version: $policyVersion
-                    )
-                }
             }
-        } header: {
-            Text("Herramientas")
-        } footer: {
-            Text("Siempre: no te pregunta. Preguntar: te muestra una tarjeta antes. No: el asistente no la ve.")
+        } else {
+            ToolPolicySections(
+                items: isymcp.remoteTools.map { .init(id: $0.toolName, title: $0.title, changesSomething: $0.changesSomething) },
+                changesDetail: "Además te piden Face ID.",
+                version: $policyVersion
+            )
         }
 
         if !isymcp.activity.isEmpty {
@@ -579,34 +575,89 @@ struct ComputerDetailView: View {
     }
 }
 
-/// "Siempre / Preguntar / No" for one tool, saved right away.
+/// One tool and its "Siempre / Preguntar / No" in a menu, saved right away. One line each,
+/// because a computer offers more than twenty tools.
 struct ToolPolicyRow: View {
     let title: String
-    let detail: String
     let toolName: String
     @Binding var version: Int
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.subheadline.weight(.medium))
-                .foregroundColor(OCColor.textPrimary)
-            Text(detail)
-                .font(.caption)
-                .foregroundColor(OCColor.textSecondary)
-            Picker(title, selection: Binding(
-                get: { _ = version; return ToolPolicy.choice(for: toolName) },
-                set: { ToolPolicy.setChoice($0, for: toolName); version += 1 }
-            )) {
-                ForEach(ToolPolicyChoice.allCases) { choice in
-                    Text(choice.label).tag(choice)
-                }
+        Picker(selection: Binding(
+            get: { _ = version; return ToolPolicy.choice(for: toolName) },
+            set: { ToolPolicy.setChoice($0, for: toolName); version += 1 }
+        )) {
+            ForEach(ToolPolicyChoice.allCases) { choice in
+                Text(choice.label).tag(choice)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+        } label: {
+            Text(title)
+                .font(.subheadline)
+                .foregroundColor(OCColor.textPrimary)
         }
-        .padding(.vertical, 3)
+        .pickerStyle(.menu)
+        .tint(OCColor.textSecondary)
         .accessibilityIdentifier("tool-policy-\(toolName)")
+    }
+}
+
+/// The tools of a connector in two groups, the ones that only read and the ones that change something.
+/// The reading group can be allowed or asked for all at once; the other is always decided one by one.
+struct ToolPolicySections: View {
+    struct Item: Identifiable {
+        let id: String
+        let title: String
+        let changesSomething: Bool
+    }
+
+    let items: [Item]
+    let changesDetail: String
+    @Binding var version: Int
+
+    private var reading: [Item] { items.filter { !$0.changesSomething } }
+    private var changing: [Item] { items.filter(\.changesSomething) }
+
+    var body: some View {
+        if !reading.isEmpty {
+            Section {
+                rows(reading)
+            } header: {
+                HStack {
+                    Text("Solo leen")
+                    Spacer()
+                    Menu("Todas") {
+                        ForEach(ToolPolicyChoice.allCases) { choice in
+                            Button(choice.label) {
+                                for item in reading { ToolPolicy.setChoice(choice, for: item.id) }
+                                version += 1
+                            }
+                        }
+                    }
+                    .font(.footnote)
+                    .textCase(nil)
+                    .accessibilityIdentifier("tool-policy-all-reading")
+                }
+            } footer: {
+                if changing.isEmpty { Text(Self.legend) }
+            }
+        }
+        if !changing.isEmpty {
+            Section {
+                rows(changing)
+            } header: {
+                Text("Cambian algo")
+            } footer: {
+                Text("\(changesDetail) \(Self.legend)")
+            }
+        }
+    }
+
+    private static let legend = "Siempre: no te pregunta. Preguntar: te muestra una tarjeta antes. No: el asistente no la ve."
+
+    private func rows(_ list: [Item]) -> some View {
+        ForEach(list) { item in
+            ToolPolicyRow(title: item.title, toolName: item.id, version: $version)
+        }
     }
 }
 
@@ -640,10 +691,11 @@ struct AddComputerSheet: View {
     @State private var pasted = ""
     @State private var problem: String?
     @State private var pairing = false
-    @State private var copied = false
+    @State private var copiedCommand: String?
     @State private var handled = false
+    @State private var cameraAccess = CameraAccess.current
 
-    static let bridgeCommand = "npx --yes github:DannyBaanks/IysCodeMovil#main link"
+    static let bridgeCommand = "npx --yes github:DannyBaanks/iSyCodeMovil#main link"
 
     var body: some View {
         NavigationStack {
@@ -714,7 +766,26 @@ struct AddComputerSheet: View {
 
     @ViewBuilder private var scanner: some View {
         #if canImport(VisionKit) && canImport(UIKit)
-        if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
+        if cameraAccess == .denied {
+            VStack(spacing: 10) {
+                Text("iSyCode no tiene permiso para usar la cámara. Actívalo en Ajustes, o pega el enlace.")
+                    .font(.subheadline)
+                    .foregroundColor(OCColor.textSecondary)
+                    .multilineTextAlignment(.center)
+                Button("Abrir Ajustes") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+                .buttonStyle(.bordered)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: 80)
+            .background(RoundedRectangle(cornerRadius: 18).fill(OCColor.bgLayer1))
+        } else if cameraAccess == .notAsked {
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: 260)
+                .background(RoundedRectangle(cornerRadius: 18).fill(OCColor.bgLayer1))
+                .task { cameraAccess = await CameraAccess.request() }
+        } else if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
             QRCodeScannerView { value in handle(value) }
                 .frame(height: 260)
                 .clipShape(RoundedRectangle(cornerRadius: 18))
@@ -759,12 +830,17 @@ struct AddComputerSheet: View {
                     .lineLimit(2)
                     .textSelection(.enabled)
                 Spacer(minLength: 4)
-                Button(copied ? "Copiado" : "Copiar") {
+                Button(copiedCommand == command ? "Copiado" : "Copiar") {
                     #if canImport(UIKit)
                     UIPasteboard.general.string = command
                     #endif
-                    copied = true
+                    copiedCommand = command
+                    Task {
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        if copiedCommand == command { copiedCommand = nil }
+                    }
                 }
+                .accessibilityLabel(copiedCommand == command ? "Copiado" : "Copiar \(command)")
                 .font(.caption.weight(.semibold))
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -804,6 +880,32 @@ struct AddComputerSheet: View {
         case .sandbox, .agent:
             confirmOtherLink(text)
         }
+    }
+}
+
+/// Whether the app may use the camera. The scanner says "not available" until the person has been asked,
+/// so the sheet asks first.
+enum CameraAccess {
+    case notAsked, allowed, denied
+
+    static var current: CameraAccess {
+        #if canImport(AVFoundation) && canImport(UIKit)
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .notDetermined: return .notAsked
+        case .authorized: return .allowed
+        default: return .denied
+        }
+        #else
+        return .allowed
+        #endif
+    }
+
+    static func request() async -> CameraAccess {
+        #if canImport(AVFoundation) && canImport(UIKit)
+        return await AVCaptureDevice.requestAccess(for: .video) ? .allowed : .denied
+        #else
+        return .allowed
+        #endif
     }
 }
 
