@@ -15,7 +15,8 @@ struct CustomProviderSheet: View {
     @State private var hasSavedKey = false
     @State private var isChecking = false
     @State private var errorMessage: String?
-    @FocusState private var isTyping: Bool
+    private enum Field { case address, key, name, model }
+    @FocusState private var focused: Field?
 
     init(existing: CustomModelProvider? = nil, onSaved: @escaping (CustomModelProvider) -> Void) {
         self.existing = existing
@@ -46,12 +47,12 @@ struct CustomProviderSheet: View {
                         .textContentType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .focused($isTyping)
+                        .focused($focused, equals: .address)
                         .accessibilityIdentifier("custom-provider-url")
                     SecureField(keepsSavedKey ? "Clave guardada (pega otra para cambiarla)" : "Clave de API", text: $key)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .focused($isTyping)
+                        .focused($focused, equals: .key)
                         .accessibilityIdentifier("custom-provider-key")
                 } header: {
                     Text("Servidor")
@@ -61,15 +62,15 @@ struct CustomProviderSheet: View {
 
                 Section {
                     TextField("Nombre", text: $name, prompt: Text(suggestedName))
-                        .focused($isTyping)
+                        .focused($focused, equals: .name)
                         .accessibilityIdentifier("custom-provider-name")
                     TextField("Modelo (opcional)", text: $model)
+                        .focused($focused, equals: .model)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 } footer: {
                     Text("La app trae sola la lista de modelos. Escribe uno solo si el servidor no la publica.")
                 }
-
             }
             .disabled(isChecking)
             .navigationTitle(existing == nil ? "Otro proveedor" : "Editar proveedor")
@@ -119,7 +120,7 @@ struct CustomProviderSheet: View {
     }
 
     private func checkAndSave() async {
-        isTyping = false
+        focused = nil
         errorMessage = nil
         isChecking = true
         defer { isChecking = false }
