@@ -688,3 +688,126 @@ public struct AgentPickerRow: View {
         .listRowSeparator(.hidden)
     }
 }
+
+// MARK: - Notification Extension
+
+extension Notification.Name {
+    static let composerSend = Notification.Name("composerSend")
+    static let composerStop = Notification.Name("composerStop")
+}
+
+// MARK: - Attachments Sheet
+
+public struct AttachmentsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var store: WorkbenchStore
+    @EnvironmentObject private var sessionState: ActiveSessionState
+    private var owner: Binding<[Attachment]>?
+    private var attachments: [Attachment] {
+        get { owner?.wrappedValue ?? sessionState.composerAttachments }
+        nonmutating set {
+            if let owner { owner.wrappedValue = newValue }
+            else { sessionState.composerAttachments = newValue }
+        }
+    }
+    @State private var manualName = ""
+
+    public init(attachments: Binding<[Attachment]>? = nil) { owner = attachments }
+
+    public var body: some View {
+        NavigationStack {
+            Form {
+                Section("Adjuntos") {
+                    if attachments.isEmpty {
+                        Text("Todavía no hay adjuntos")
+                            .font(OCTypography.meta)
+                            .foregroundColor(OCColor.textFaint)
+                    } else {
+                        ForEach(attachments) { attachment in
+                            HStack {
+                                Image(systemName: attachment.icon)
+                                    .foregroundColor(OCColor.iconPrimary)
+                                Text(attachment.name)
+                                    .foregroundColor(OCColor.textPrimary)
+                                Spacer()
+                                Button {
+                                    attachments.removeAll { $0.id == attachment.id }
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundColor(OCColor.textFaint)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+
+                Section("Archivos del proyecto") {
+                    if store.fileTree.isEmpty {
+                        Text("Sin archivos disponibles")
+                            .font(OCTypography.meta)
+                            .foregroundColor(OCColor.textFaint)
+                    } else {
+                        ForEach(workspaceFiles) { file in
+                            Button {
+                                addAttachment(name: file.name, path: file.path)
+                            } label: {
+                                HStack {
+                                    Image(systemName: "doc.text")
+                                        .foregroundColor(OCColor.iconPrimary)
+                                    Text(file.name)
+                                        .foregroundColor(OCColor.textPrimary)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Image(systemName: "plus")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundColor(OCColor.agentBuild)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                Section("Agregar por nombre") {
+                    TextField("Nombre del archivo", text: $manualName)
+                        .autocorrectionDisabled()
+                    Button("Agregar") {
+                        addAttachment(name: manualName, path: nil)
+                    }
+                    .disabled(manualName.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .navigationTitle("Adjuntos")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Listo") { dismiss() }
+                }
+            }
+            .onAppear {
+                if store.fileTree.isEmpty {
+                    Task { await store.loadFiles() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var workspaceFiles: [WorkbenchFileNode] {
+        store.fileTree.filter { !$0.isDirectory }
+    }
+
+    private func addAttachment(name: String, path: String?) {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return }
+        let attachment = Attachment(
+            type: path == nil ? .context : .file,
+            name: trimmed,
+            path: path,
+            icon: path == nil ? "text.quote" : "doc"
+        )
+        attachments.append(attachment)
+        manualName = ""
+    }
+}
