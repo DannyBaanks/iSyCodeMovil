@@ -104,20 +104,21 @@ public final class ModelCatalog: ObservableObject {
         notice = nil
         var pending = models.filter { !testing.contains(Self.key(route: route, model: $0)) }
         await withTaskGroup(of: (String, ModelProbeResult).self) { group in
-            func startNext() {
-                guard notice == nil, !Task.isCancelled, !pending.isEmpty else { return }
-                let model = pending.removeFirst()
-                testing.insert(Self.key(route: route, model: model))
-                group.addTask { (model, await probe(model)) }
-            }
-            for _ in 0..<max(1, atOnce) { startNext() }
-            while let (model, result) = await group.next() {
+            var running = 0
+            while true {
+                while running < max(1, atOnce), notice == nil, !Task.isCancelled, !pending.isEmpty {
+                    let model = pending.removeFirst()
+                    testing.insert(Self.key(route: route, model: model))
+                    running += 1
+                    group.addTask { (model, await probe(model)) }
+                }
+                guard let (model, result) = await group.next() else { break }
+                running -= 1
                 testing.remove(Self.key(route: route, model: model))
                 switch result {
                 case .checked(let check): record(check, route: route, model: model)
-                case .inconclusive(let reason): notice = reason
+                case .inconclusive(let reason): notice = Task.isCancelled ? nil : reason
                 }
-                startNext()
             }
         }
     }
