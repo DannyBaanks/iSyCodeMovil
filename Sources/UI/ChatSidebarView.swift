@@ -449,7 +449,6 @@ public struct ChatLandingView: View {
     @EnvironmentObject private var sessionState: ActiveSessionState
     private var landingAttachments: Binding<[Attachment]> { sessionState.attachments(for: .landing) }
     @EnvironmentObject private var store: WorkbenchStore
-    @EnvironmentObject private var assistant: AssistantStore
     @EnvironmentObject private var router: AppShellRouter
     @ObservedObject private var contractStore = AgentContractStore.shared
     @ObservedObject private var isymcpStore = ISyMCPStore.shared
@@ -535,8 +534,8 @@ public struct ChatLandingView: View {
             ToolbarItem(placement: .principal) {
                 ModelTitleButton(
                     title: landingModelTitle(runtime: runtime),
-                    status: runtime.readiness.isUsableForChat ? nil : "Toca para elegir uno",
-                    statusTint: runtime.readiness.isUsableForChat ? nil : OCColor.warning
+                    status: runtime.readiness.needsNoChoice ? nil : "Toca para elegir uno",
+                    statusTint: runtime.readiness.needsNoChoice ? nil : OCColor.warning
                 ) {
                     router.openRuntimeSetup(track: runtime.isLocal ? .local : .connected, providerID: runtime.providerID)
                 }
@@ -551,11 +550,8 @@ public struct ChatLandingView: View {
     }
 
     private func landingModelTitle(runtime: RuntimeSelectionSnapshot) -> String {
-        guard runtime.readiness.isUsableForChat else { return "Elige un modelo" }
-        if assistant.developerMode, let model = ModelDisplayName.short(runtime.modelName) {
-            return model
-        }
-        return runtime.providerName
+        guard runtime.readiness.needsNoChoice else { return "Elige un modelo" }
+        return ModelDisplayName.short(runtime.modelName) ?? runtime.providerName
     }
 
     /// The empty chat says hello and nothing else, like Claude and ChatGPT. The sandbox chip
@@ -575,7 +571,7 @@ public struct ChatLandingView: View {
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
 
-            if !runtime.readiness.isUsableForChat {
+            if !runtime.readiness.needsNoChoice {
                 Button {
                     router.openRuntimeSetup(track: runtime.isLocal ? .local : .connected, providerID: runtime.providerID)
                 } label: {

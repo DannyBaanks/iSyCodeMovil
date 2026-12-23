@@ -1909,7 +1909,9 @@ extension WorkbenchStore {
                     hasSavedSelectedProviderKey = ChatGPTOAuthStore.hasStoredTokens()
                 } else {
                     let savedKey = (try? await persistence.loadAPIKey(provider: providerID)) ?? ""
-                    hasSavedSelectedProviderKey = !savedKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    // A server added by URL may need no key: it was checked when it was saved.
+                    let needsNoKey = SandboxModelProvider.provider(id: providerID)?.isCustom == true
+                    hasSavedSelectedProviderKey = needsNoKey || !savedKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 }
             } else {
                 hasSavedSelectedProviderKey = false
