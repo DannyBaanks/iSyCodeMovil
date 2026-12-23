@@ -295,6 +295,7 @@ public struct LearnActionRecorderSheet: View {
                     .padding(.vertical, 12)
                 }
                 .buttonStyle(.borderedProminent)
+                .foregroundColor(OCColor.onAccent)
                 .tint(IysThemePreferences.active.accent)
 
                 Button {
@@ -448,6 +449,7 @@ public struct LearnActionRecorderSheet: View {
                     hydrateFromDraft()
                 }
                 .buttonStyle(.borderedProminent)
+                .foregroundColor(OCColor.onAccent)
                 .tint(IysThemePreferences.active.accent)
             }
         }
@@ -519,6 +521,7 @@ public struct LearnActionRecorderSheet: View {
                             .padding(.vertical, 12)
                     }
                     .buttonStyle(.borderedProminent)
+                    .foregroundColor(OCColor.onAccent)
                     .tint(IysThemePreferences.active.accent)
                     .disabled(session.steps.filter(\.included).isEmpty)
                 }
@@ -956,6 +959,7 @@ public struct LearnActionLiveBanner: View {
                         Spacer()
                         Button("Grabar") { onOpenRecorder() }
                             .buttonStyle(.borderedProminent)
+                            .foregroundColor(OCColor.onAccent)
                             .controlSize(.small)
                             .tint(IysThemePreferences.active.accent)
                         if vault.requestedAliasDraft != nil {

@@ -82,6 +82,14 @@ public enum IysTheme: String, CaseIterable, Identifiable {
         }
     }
 
+    /// For switches: white on white hides the knob in "sobrio", so there it is green like iOS.
+    public var toggleTint: Color {
+        switch self {
+        case .sobrio: return .iys(dark: "30B158", light: "2E9E4F")
+        case .console, .premium: return accent
+        }
+    }
+
     public var accentGradientStops: [Gradient.Stop] {
         switch self {
         case .sobrio:
@@ -413,6 +421,20 @@ public struct ShadowStyle {
     public let radius: CGFloat
     public let x: CGFloat
     public let y: CGFloat
+}
+
+// MARK: - Switches
+
+/// Every switch in the app. The app's tint is the theme's accent, which is white in "sobrio"
+/// dark: a white knob on a white track looked switched off.
+public struct IysToggleStyle: ToggleStyle {
+    public init() {}
+
+    public func makeBody(configuration: ToggleStyleConfiguration) -> some View {
+        Toggle(configuration)
+            .toggleStyle(.switch)
+            .tint(IysThemePreferences.active.toggleTint)
+    }
 }
 
 // MARK: - Agent Mode Enum

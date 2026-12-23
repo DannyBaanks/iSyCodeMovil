@@ -58,7 +58,7 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>iSyCode usa Face ID para que solo tú apruebes acciones en tu computadora y abras tu Llavero.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>iSyCode usa la cámara solo cuando tomas una foto para enviársela al asistente.</string>
+	<string>iSyCode usa la cámara cuando tomas una foto para el asistente y cuando escaneas el código QR de tu computadora.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>iSyCode usa el micrófono solo mientras dictas un mensaje.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

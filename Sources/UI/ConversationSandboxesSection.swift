@@ -110,6 +110,7 @@ struct ConversationSandboxesSection: View {
     }
 
     private static func format(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        // ByteCountFormatter writes "Zero KB".
+        bytes == 0 ? "0 KB" : ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 }

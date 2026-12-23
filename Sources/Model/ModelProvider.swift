@@ -394,30 +394,122 @@ public actor RemoteModelProvider: @preconcurrency ModelProvider {
     }
 
     private func fetchModels() async throws {
-        guard let config = config, let url = endpoint("/models") else { return }
-        
-        var request = URLRequest(url: url)
-        request.setValue("Bearer \(config.apiKey ?? "")", forHTTPHeaderField: "Authorization")
-        
-        let result: (Data, URLResponse)
+        // The model list is optional. Leave it empty so a failed /models
+        // call does not pretend the account has a catalog it never returned.
+        availableModels = []
         do {
-            result = try await session.data(for: request)
+            availableModels = try await listModels()
+        } catch ModelProviderError.authenticationFailed {
+            // A rejected key is reported now, not as a vague failure on the first message.
+            throw ModelProviderError.authenticationFailed
         } catch {
-            // The model list is optional. Leave it empty so a failed /models
-            // call does not pretend the account has a catalog it never returned.
-            self.availableModels = []
             return
         }
-        // A rejected key is reported now, not as a vague failure on the first message.
-        if let http = result.1 as? HTTPURLResponse, http.statusCode == 401 || http.statusCode == 403 {
-            self.availableModels = []
-            throw ModelProviderError.authenticationFailed
+    }
+
+    /// Asks the provider for its live catalog and says why when it can't answer.
+    public func listModels() async throws -> [String] {
+        guard let url = endpoint("/models") else {
+            throw ModelProviderError.invalidRequest("Invalid base URL")
         }
-        if let json = try? JSONSerialization.jsonObject(with: result.0) as? [String: Any],
-           let dataArray = json["data"] as? [[String: Any]] {
-            self.availableModels = dataArray.compactMap { $0["id"] as? String }
-        } else {
-            self.availableModels = []
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 30
+        // A list served from the cache would hide the models published today.
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        authorize(&request)
+        let (data, response) = try await session.data(for: request)
+        try checkResponse(response, body: data)
+        return Self.modelIDs(from: data)
+    }
+
+    /// Reads a new list into `availableModels`, keeping the current one if the call fails.
+    public func refreshModels() async throws -> [String] {
+        let listed = try await listModels()
+        if !listed.isEmpty { availableModels = listed }
+        return listed
+    }
+
+    /// `{"data": [{"id": …}]}` is OpenAI's shape; some servers answer with a bare array or
+    /// `{"models": [{"name": …}]}`.
+    static func modelIDs(from data: Data) -> [String] {
+        let json = try? JSONSerialization.jsonObject(with: data)
+        let root = json as? [String: Any]
+        let list = (root?["data"] ?? root?["models"] ?? json) as? [[String: Any]] ?? []
+        return list.compactMap { ($0["id"] ?? $0["name"]) as? String }.filter { !$0.isEmpty }
+    }
+
+    /// Servers on the person's own network often need no key; an empty Bearer is refused by some.
+    private func authorize(_ request: inout URLRequest) {
+        guard let key = config?.apiKey, !key.isEmpty else { return }
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+    }
+
+    // MARK: Testing a model
+
+    static let probeTimeout: TimeInterval = 45
+
+    /// Sends one short message with a tool attached, the way a real turn does, and says
+    /// whether this model works in the app. Nothing is retried: a busy provider ends the round.
+    public func probe(model: String) async -> ModelProbeResult {
+        let tool = ToolDefinition(
+            name: "hora_actual",
+            description: "Dice la hora actual.",
+            parameters: .init(properties: [:], required: [])
+        )
+        do {
+            try await sendProbe(model: model, tools: [tool])
+            return .checked(.ok)
+        } catch ModelProviderError.invalidRequest(let detail) where !detail.hasPrefix("HTTP 404") && !detail.hasPrefix("HTTP 410") {
+            do {
+                try await sendProbe(model: model, tools: nil)
+                return .checked(.chatOnly)
+            } catch {
+                return Self.probeResult(for: error)
+            }
+        } catch {
+            return Self.probeResult(for: error)
+        }
+    }
+
+    private func sendProbe(model: String, tools: [ToolDefinition]?) async throws {
+        let message = ModelMessage(role: .user, content: "Responde solo: ok")
+        var request = try buildRequest(messages: [message], tools: tools,
+                                       options: GenerationOptions(model: model, maxTokens: 64), stream: false)
+        request.timeoutInterval = Self.probeTimeout
+        let (data, response) = try await session.data(for: request)
+        try checkResponse(response, body: data)
+        let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard let choices = root?["choices"] as? [Any], !choices.isEmpty else {
+            throw ModelProviderError.modelNotFound("no choices")
+        }
+    }
+
+    static func probeResult(for error: Error) -> ModelProbeResult {
+        if let error = error as? URLError {
+            return error.code == .timedOut
+                ? .checked(.failed("Tardó más de \(Int(probeTimeout)) segundos en responder"))
+                : .inconclusive("No pude conectar con el proveedor. Revisa tu internet y vuelve a probar.")
+        }
+        guard let error = error as? ModelProviderError else {
+            return .inconclusive("La prueba se detuvo.")
+        }
+        switch error {
+        case .rateLimited:
+            return .inconclusive("El proveedor pidió una pausa. Sigue en un minuto.")
+        case .quotaExceeded:
+            return .inconclusive("Tu cuenta no tiene saldo con este proveedor.")
+        case .authenticationFailed:
+            return .checked(.failed("Tu clave no tiene acceso a este modelo"))
+        case .modelNotFound:
+            return .checked(.failed("El proveedor no lo ofrece para chatear"))
+        case .invalidRequest(let detail) where detail.hasPrefix("HTTP 404") || detail.hasPrefix("HTTP 410"):
+            return .checked(.failed("No está disponible para tu cuenta"))
+        case .invalidRequest:
+            return .checked(.failed("No acepta mensajes de chat"))
+        case .networkError:
+            return .checked(.failed("El proveedor respondió con un error"))
+        default:
+            return .checked(.failed("No pudo responder"))
         }
     }
     
@@ -674,7 +766,7 @@ public actor RemoteModelProvider: @preconcurrency ModelProvider {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(config.apiKey ?? "")", forHTTPHeaderField: "Authorization")
+        authorize(&request)
         config.extraHeaders.forEach { request.setValue($1, forHTTPHeaderField: $0) }
         
         let model = options.model ?? availableModels.first ?? "gpt-4o-mini"

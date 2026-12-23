@@ -115,7 +115,6 @@ private struct ComposerOptionsSheet: View {
                                 .foregroundColor(OCColor.textSecondary)
                         }
                     }
-                    .tint(IysThemePreferences.active.accent)
                     .onChange(of: flowMode) { _ in OCHaptics.selection() }
                     .animation(reduceMotion ? nil : OCMotion.expoOut(), value: flowMode)
                 }

@@ -599,13 +599,13 @@ public actor AgentLoop {
                             let deniedResult = ToolExecutionResult(
                                 toolCallId: invocation.id,
                                 output: "",
-                                error: "Permission denied by user",
+                                error: PermissionDenial.message,
                                 duration: 0
                             )
                             await eventHandler?(.toolResult(deniedResult))
                             conversation.messages.append(Message(
                                 role: .tool,
-                                content: "error: Permission denied by user",
+                                content: "error: \(PermissionDenial.message)",
                                 toolResults: [ToolResult(
                                     toolCallId: toolCall.id,
                                     output: "",

@@ -28,7 +28,7 @@ public enum ConnectorToolCatalog {
                     requiresNetwork: true,
                     isDestructive: tool.changesSomething,
                     approvalReason: tool.changesSomething
-                        ? "Va a \(tool.title.lowercased()) en \(computer). Te pedirá Face ID."
+                        ? "Si lo permites, te pedirá Face ID."
                         : nil
                 )
             )

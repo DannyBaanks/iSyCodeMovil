@@ -42,8 +42,13 @@ public struct ISyMCPPendingRequest: Identifiable, Equatable, Sendable {
 public struct ISyMCPActivity: Identifiable, Equatable, Sendable {
     public let id: String
     public let date: Date?
+    /// "Se corrió un comando", in plain words.
     public let text: String
+    /// The part of the command a person recognizes, in one line.
+    public let command: String?
     public let fromPhone: Bool
+    /// How many equal lines in a row this one stands for.
+    public private(set) var count = 1
 
     public init?(json: [String: Any]) {
         let action = json["action"] as? String ?? ""
@@ -53,26 +58,67 @@ public struct ISyMCPActivity: Identifiable, Equatable, Sendable {
         fromPhone = (json["source"] as? String) == "phone"
         let decision = json["decision"] as? String ?? ""
         id = "\(ts)|\(action)|\(decision)"
-        text = Self.plain(action: action, decision: decision, json: json)
+        text = Self.plain(action: action, decision: decision)
+        command = (json["command"] as? String).flatMap(Self.essence)
     }
 
-    static func plain(action: String, decision: String, json: [String: Any]) -> String {
-        let command = (json["command"] as? String).map { " · \($0.prefix(60))" } ?? ""
+    public var headline: String { count > 1 ? "\(text) · \(count) veces" : text }
+
+    /// Agents run many commands in a row: equal neighbours become one line with a count.
+    public static func grouped(_ items: [ISyMCPActivity]) -> [ISyMCPActivity] {
+        items.reduce(into: []) { result, item in
+            if let last = result.last, last.text == item.text, last.fromPhone == item.fromPhone {
+                result[result.count - 1].count += 1
+            } else {
+                result.append(item)
+            }
+        }
+    }
+
+    static func plain(action: String, decision: String) -> String {
         if action.hasPrefix("phone tool ") {
-            return "Usaste \(action.dropFirst("phone tool ".count)) desde el iPhone"
+            return "Usaste desde el iPhone: \(what(String(action.dropFirst("phone tool ".count))))"
         }
         switch action {
         case "phone pair": return "Se emparejó un iPhone"
+        case "phone revoke": return "Se quitó un iPhone"
         case "phone allow once": return "Permitiste una vez desde el iPhone"
         case let a where a.hasPrefix("phone allow on"): return "Permitiste por un rato desde el iPhone"
         case let a where a.hasPrefix("phone allow off"): return "Cerraste el permiso desde el iPhone"
         case "phone taint clear": return "Limpiaste el aviso de contenido de internet"
         case "phone task respond": return "Respondiste una tarea"
+        case "phone media import": return "Mandaste un video desde el iPhone"
         default:
-            if decision == "deny" { return "Se pidió \(action) y no se permitió\(command)" }
-            if decision == "allow" { return "Se permitió \(action)\(command)" }
-            return action + command
+            return decision == "deny" ? "No se permitió \(what(action))" : "Un agente pudo \(what(action))"
         }
+    }
+
+    /// The action as something a person would say, after "pudo" or "no se permitió".
+    static func what(_ action: String) -> String {
+        let name = action.lowercased().replacingOccurrences(of: "operator_confirm:", with: "")
+        let known: [(String, String)] = [
+            ("shell", "usar la terminal"), ("run_command", "usar la terminal"), ("command_", "usar la terminal"),
+            ("tui", "usar una consola de agente"), ("exec", "correr una tarea"), ("compose", "coordinar agentes"),
+            ("edit", "cambiar un archivo"), ("write", "cambiar un archivo"),
+            ("read_file", "leer archivos"), ("list_files", "leer archivos"), ("search", "buscar en los archivos"),
+            ("view_image", "ver una imagen"), ("github", "usar GitHub"), ("memory", "usar su memoria"),
+            ("monitor", "revisar tareas"), ("video", "trabajar con un video"), ("sandbox", "usar un espacio aislado")
+        ]
+        if let match = known.first(where: { name.hasPrefix($0.0) }) { return match.1 }
+        return "usar \(name.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: ".", with: " "))"
+    }
+
+    /// "set -e\numask 077\ncd /x && git status" → "git status".
+    static func essence(_ command: String) -> String? {
+        let setup = ["set ", "umask ", "cd ", "export ", "source ", "#", "exec ", "trap "]
+        let steps = command
+            .replacingOccurrences(of: "&&", with: "\n")
+            .replacingOccurrences(of: ";", with: "\n")
+            .split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        let main = steps.first { step in !setup.contains(where: step.hasPrefix) } ?? steps.first
+        return main.map { String($0.prefix(120)) }
     }
 }
 

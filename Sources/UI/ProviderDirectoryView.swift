@@ -18,9 +18,11 @@ struct ProviderDirectoryView: View {
                             Text(provider.id == "gus-local" ? "En el dispositivo · sin API key" : "API compatible · clave en Keychain")
                                 .font(OCTypography.metaMono)
                                 .foregroundStyle(IysThemePreferences.active.accent)
-                            Link(destination: provider.apiKeyURL) {
-                                Label(provider.id == "gus-local" ? "Ver el archivo fijado" : "Obtener API key", systemImage: "arrow.up.right.square")
-                                    .font(.system(size: 12, weight: .medium))
+                            if let apiKeyURL = provider.apiKeyURL {
+                                Link(destination: apiKeyURL) {
+                                    Label(provider.id == "gus-local" ? "Ver el archivo fijado" : "Obtener API key", systemImage: "arrow.up.right.square")
+                                        .font(.system(size: 12, weight: .medium))
+                                }
                             }
                         }
                         .padding(.vertical, 5)

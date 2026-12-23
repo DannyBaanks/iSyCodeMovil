@@ -259,7 +259,7 @@ public final class WorkbenchStore: ObservableObject {
             lastRuntimeError = nil
             hasCompletedOnboarding = true
             UserDefaults.standard.set("remote", forKey: RuntimeIntentDefaults.lastRuntimeModeKey)
-            addSystemEvent("\(backendType.displayName) connected")
+            addSystemEvent("\(backendType.displayName) conectado")
 
             switch pairing {
             case .openCode(let value):
@@ -889,7 +889,7 @@ public final class WorkbenchStore: ObservableObject {
                 }
                 await MainActor.run { [weak self] in
                     self?.sessionState.isProcessing = false
-                    self?.addSystemEvent("Stopped")
+                    self?.addSystemEvent("Detenido")
                 }
             }
             return
@@ -899,7 +899,7 @@ public final class WorkbenchStore: ObservableObject {
             try? await self?.currentBackend?.abort()
             await MainActor.run { [weak self] in
                 self?.sessionState.isProcessing = false
-                self?.addSystemEvent("Stopped")
+                self?.addSystemEvent("Detenido")
             }
         }
     }
@@ -907,7 +907,7 @@ public final class WorkbenchStore: ObservableObject {
     public func respondToPermission(requestId: String, decision: PermissionResponse.Decision) {
         PermissionNotifier.shared.clear(requestID: requestId)
         guard let backend = currentBackend else {
-            addErrorEvent("No backend available for permission")
+            addErrorEvent("No hay conexión para responder este permiso.")
             return
         }
         
@@ -918,11 +918,10 @@ public final class WorkbenchStore: ObservableObject {
                     if self?.sessionState.pendingPermission?.permissionRequestId == requestId {
                         self?.sessionState.pendingPermission = nil
                     }
-                    self?.addSystemEvent("Permission \(decision.rawValue)")
                 }
             } catch {
                 await MainActor.run { [weak self] in
-                    self?.addErrorEvent("Permission reply failed: \(error.localizedDescription)")
+                    self?.addErrorEvent("No pude enviar tu respuesta: \(error.localizedDescription)")
                 }
             }
         }
@@ -983,7 +982,7 @@ public final class WorkbenchStore: ObservableObject {
         sessionState.selectedModel = model
         let modelIdentifier = model.apiModelId ?? model.name
         configuredModelName = modelIdentifier
-        addSystemEvent("Model: \(model.name)")
+        addSystemEvent("Modelo: \(model.name)")
         Task {
             if let persistence = try? IOSPersistence() {
                 var configuration = (try? await persistence.loadConfiguration()) ?? Configuration()
@@ -998,9 +997,34 @@ public final class WorkbenchStore: ObservableObject {
         }
     }
     
+    /// Provider whose models can be tested from the picker, or nil.
+    public var testableProviderID: String? {
+        (currentBackend as? NativeSwiftBackend)?.testableProviderID
+    }
+
+    /// Sends a short message to each model and keeps the result in `ModelCatalog`.
+    public func testModels(_ models: [ModelInfo]) async {
+        guard let backend = currentBackend as? NativeSwiftBackend, let route = backend.testableProviderID else { return }
+        let ids = models.filter { $0.route == route }.compactMap(\.apiModelId)
+        await ModelCatalog.shared.test(ids, route: route) { [weak backend] id in
+            await backend?.probeModel(id, of: route) ?? .inconclusive("La prueba se detuvo.")
+        }
+    }
+
+    /// Reads the provider's list again, so models published today show up.
+    public func refreshModelCatalog() async {
+        guard let backend = currentBackend as? NativeSwiftBackend, backend.testableProviderID != nil else { return }
+        do {
+            try await backend.refreshModelCatalog()
+            await loadModelsAndAgents()
+        } catch {
+            // The list already on screen stays; the picker is still useful offline.
+        }
+    }
+
     public func setAgentMode(_ mode: AgentMode) {
         sessionState.agentMode = mode
-        addSystemEvent("Agent mode: \(mode.rawValue)")
+        addSystemEvent("Modo: \(mode.displayName)")
     }
     
     @discardableResult
@@ -1077,7 +1101,8 @@ public final class WorkbenchStore: ObservableObject {
                 if let providerModels = provider.models {
                     for (modelID, _) in providerModels {
                         models.append(ModelInfo(
-                            name: providerModels[modelID]?["displayName"] as? String ?? "\(provider.name) / \(modelID)",
+                            id: "\(provider.id)|\(modelID)",
+                            name: providerModels[modelID]?["displayName"] as? String ?? ModelDisplayName.friendly(modelID),
                             provider: provider.name,
                             providerIcon: "cpu",
                             isLocal: false,
@@ -1174,7 +1199,7 @@ public final class WorkbenchStore: ObservableObject {
             isProcessingRemote = false
             runningSessionIDs.removeAll()
             connectionHealth = .disconnected
-            if let reason { addSystemEvent("Disconnected: \(reason)") }
+            if let reason { addSystemEvent("Se desconectó: \(reason)") }
             
         case .partUpdated(let partID, let kind, let text, let tool, let callID, let status, let input, let output, let error):
             handlePartUpdate(partID: partID, kind: kind, text: text, tool: tool, callID: callID, status: status, input: input, output: output, error: error)

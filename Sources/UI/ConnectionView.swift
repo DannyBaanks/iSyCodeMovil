@@ -76,7 +76,7 @@ public struct ConnectionView: View {
                     label("COMANDO")
                     Spacer()
                     Button {
-                        UIPasteboard.general.string = "npx --yes github:DannyBaanks/IysCodeMovil link"
+                        UIPasteboard.general.string = "npx --yes github:DannyBaanks/iSyCodeMovil link"
                     } label: {
                         Text("Copiar")
                             .font(.system(size: 13, weight: .semibold))
@@ -88,7 +88,7 @@ public struct ConnectionView: View {
                     .buttonStyle(.plain)
                     .padding(.bottom, 8)
                 }
-                commandBox("npx --yes github:DannyBaanks/IysCodeMovil link")
+                commandBox("npx --yes github:DannyBaanks/iSyCodeMovil link")
                 
                 Spacer().frame(height: 24)
                 
@@ -373,7 +373,7 @@ struct ReconnectSheet: View {
                     label("COMANDO")
                     Spacer()
                     Button {
-                        UIPasteboard.general.string = "npx --yes github:DannyBaanks/IysCodeMovil link"
+                        UIPasteboard.general.string = "npx --yes github:DannyBaanks/iSyCodeMovil link"
                     } label: {
                         Text("Copiar")
                             .font(OCTypography.controlMono)
@@ -385,7 +385,7 @@ struct ReconnectSheet: View {
                     .buttonStyle(.plain)
                     .padding(.bottom, 8)
                 }
-                commandBox("npx --yes github:DannyBaanks/IysCodeMovil link")
+                commandBox("npx --yes github:DannyBaanks/iSyCodeMovil link")
                 
                 Text("Corre el comando en la carpeta del proyecto. Hace falta Node.js y OpenCode, y la terminal tiene que quedarse abierta. Pega aquí el enlace completo. No lo reenvíes: lleva la contraseña.")
                     .font(.system(size: 14))
@@ -561,11 +561,13 @@ struct SandboxKeySheet: View {
                     .background(OCColor.bgBase)
                     .overlay(Rectangle().stroke(Color.white.opacity(0.18), lineWidth: 1))
 
-                    Link(destination: provider.apiKeyURL) {
-                        Label("Obtener clave de \(provider.name)", systemImage: "arrow.up.right.square")
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundColor(IysThemePreferences.active.accent)
-                            .padding(.top, 10)
+                    if let apiKeyURL = provider.apiKeyURL {
+                        Link(destination: apiKeyURL) {
+                            Label("Obtener clave de \(provider.name)", systemImage: "arrow.up.right.square")
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundColor(IysThemePreferences.active.accent)
+                                .padding(.top, 10)
+                        }
                     }
                 }
 

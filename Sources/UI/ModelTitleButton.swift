@@ -68,9 +68,49 @@ public struct ModelTitleButton: View {
 /// A short, human name for whoever answers: the model's own name when there is one,
 /// without the "proveedor/" prefix that API ids carry.
 public enum ModelDisplayName {
+    /// For the header: "Nemotron 3 Ultra". The size stays only when the name is too short
+    /// to tell two models apart without it ("Gemma 3 12B").
     public static func short(_ raw: String?) -> String? {
         guard let raw, !raw.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        var words = friendly(raw).split(separator: " ").map(String.init)
+        if words.count >= 4 { words.removeAll(where: isSize) }
+        return words.joined(separator: " ")
+    }
+
+    /// "nvidia/nemotron-3-ultra-550b-a55b" → "Nemotron 3 Ultra 550B". Names that already have
+    /// spaces were written for people and stay as they are.
+    public static func friendly(_ raw: String) -> String {
         let last = raw.split(separator: "/").last.map(String.init) ?? raw
-        return last
+        guard !last.contains(" ") else { return last }
+        // OpenRouter variants: "modelo:free".
+        let pieces = last.split(separator: ":", maxSplits: 1).map(String.init)
+        var words: [String] = []
+        for token in (pieces.first ?? last).split(separator: "-").map(String.init) {
+            // Active experts ("a55b") only matter to whoever serves the model.
+            if token.range(of: #"^a\d+(\.\d+)?b$"#, options: [.regularExpression, .caseInsensitive]) != nil { continue }
+            // Every chat model is instruction-tuned; "it" only adds noise.
+            if token.lowercased() == "it" { continue }
+            let word = displayWord(token)
+            // "GPT-6", "GLM-5.3": the brand and its version read as one word.
+            if let previous = words.last, ["GPT", "GLM"].contains(previous), token.first?.isNumber == true {
+                words[words.count - 1] = "\(previous)-\(word)"
+            } else {
+                words.append(word)
+            }
+        }
+        let name = words.isEmpty ? last : words.joined(separator: " ")
+        return pieces.count > 1 ? "\(name) (\(pieces[1]))" : name
+    }
+
+    private static func isSize(_ word: String) -> Bool {
+        word.range(of: #"^\d+(\.\d+)?[BMT]$"#, options: .regularExpression) != nil
+    }
+
+    private static func displayWord(_ token: String) -> String {
+        let known = ["gpt": "GPT", "glm": "GLM", "vl": "VL", "oss": "OSS", "ai": "AI", "xs": "XS", "minimax": "MiniMax",
+                     "deepseek": "DeepSeek", "chatgpt": "ChatGPT", "vlm": "VLM"]
+        if let word = known[token.lowercased()] { return word }
+        if isSize(token.uppercased()) { return token.uppercased() }
+        return token.prefix(1).uppercased() + token.dropFirst()
     }
 }

@@ -130,7 +130,8 @@ public struct RuntimeSelectionSnapshot: Equatable, Sendable {
         switch readiness {
         case .ready:
             let model = modelName ?? "Modelo activo"
-            return isLocal ? "Local en este iPhone · \(model)" : "\(providerName) · \(model)"
+            // Shown under the provider's name, so it only adds the model.
+            return isLocal ? "Local en este iPhone · \(model)" : ModelDisplayName.friendly(model)
         case .demo:
             return "Guion de demo local · sin API key ni red"
         case .needsModel:

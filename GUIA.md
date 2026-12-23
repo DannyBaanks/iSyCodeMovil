@@ -11,7 +11,7 @@
 En la carpeta del proyecto que quieres que OpenCode controle:
 
 ```bash
-npx --yes github:DannyBaanks/IysCodeMovil#main link
+npx --yes github:DannyBaanks/iSyCodeMovil#main link
 ```
 
 Eso es todo en el escritorio. El resto es pegar el link en el iPhone.
