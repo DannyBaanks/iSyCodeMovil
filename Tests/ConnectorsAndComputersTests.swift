@@ -53,6 +53,19 @@ final class ConnectorsAndComputersTests: XCTestCase {
         XCTAssertNil(HumanConfirmationFormatter.singleValue("path=/etc", key: "command"))
     }
 
+    func testRecognizesADenialSavedByAnyVersion() {
+        XCTAssertTrue(PermissionDenial.isDenial(PermissionDenial.message))
+        XCTAssertTrue(PermissionDenial.isDenial("Permission denied by user"))
+        XCTAssertFalse(PermissionDenial.isDenial("Permission denied: /etc/shadow"))
+        XCTAssertFalse(PermissionDenial.isDenial(nil))
+    }
+
+    func testRestoringTheSavedModelAsksForNothing() {
+        XCTAssertTrue(RuntimeReadinessState.checking.needsNoChoice)
+        XCTAssertFalse(RuntimeReadinessState.checking.isUsableForChat)
+        XCTAssertFalse(RuntimeReadinessState.needsKey.needsNoChoice)
+    }
+
     // MARK: One "Agregar computadora" for every link
 
     func testDetectsISyMCPLinkWithServerAndCode() throws {

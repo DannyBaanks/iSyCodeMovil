@@ -15,6 +15,8 @@ struct CustomProviderSheet: View {
     @State private var hasSavedKey = false
     @State private var isChecking = false
     @State private var errorMessage: String?
+    private enum Field { case address, key, name, model }
+    @FocusState private var focused: Field?
 
     init(existing: CustomModelProvider? = nil, onSaved: @escaping (CustomModelProvider) -> Void) {
         self.existing = existing
@@ -27,16 +29,30 @@ struct CustomProviderSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                // On top: at the bottom the keyboard covered it.
+                if let errorMessage {
+                    Section {
+                        Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 14))
+                            .foregroundColor(OCColor.danger)
+                            .accessibilityIdentifier("custom-provider-error")
+                    }
+                }
+
                 Section {
-                    TextField("https://api.ejemplo.com/v1", text: $address)
+                    // Verbatim: SwiftUI turned the example into a blue link that looked already typed.
+                    TextField("Dirección", text: $address,
+                              prompt: Text(verbatim: "https://api.ejemplo.com/v1").foregroundColor(OCColor.textFaint))
                         .keyboardType(.URL)
                         .textContentType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .focused($focused, equals: .address)
                         .accessibilityIdentifier("custom-provider-url")
                     SecureField(keepsSavedKey ? "Clave guardada (pega otra para cambiarla)" : "Clave de API", text: $key)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .focused($focused, equals: .key)
                         .accessibilityIdentifier("custom-provider-key")
                 } header: {
                     Text("Servidor")
@@ -46,21 +62,14 @@ struct CustomProviderSheet: View {
 
                 Section {
                     TextField("Nombre", text: $name, prompt: Text(suggestedName))
+                        .focused($focused, equals: .name)
                         .accessibilityIdentifier("custom-provider-name")
                     TextField("Modelo (opcional)", text: $model)
+                        .focused($focused, equals: .model)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 } footer: {
                     Text("La app trae sola la lista de modelos. Escribe uno solo si el servidor no la publica.")
-                }
-
-                if let errorMessage {
-                    Section {
-                        Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                            .font(.system(size: 14))
-                            .foregroundColor(OCColor.danger)
-                            .accessibilityIdentifier("custom-provider-error")
-                    }
                 }
             }
             .disabled(isChecking)
@@ -111,6 +120,7 @@ struct CustomProviderSheet: View {
     }
 
     private func checkAndSave() async {
+        focused = nil
         errorMessage = nil
         isChecking = true
         defer { isChecking = false }

@@ -841,6 +841,10 @@ public final class NativeSwiftBackend: WorkbenchBackend {
     public func loadHistory(sessionID: String) async throws -> [TimelineEvent] {
         guard let ps = persistence else { return [] }
         guard let conv = try await ps.loadConversation(id: sessionID) else { return [] }
+        // Results are saved in their own messages. Without them, a denied or failed tool came
+        // back as done the next time the conversation was opened.
+        let results = Dictionary(conv.messages.flatMap { $0.toolResults ?? [] }.map { ($0.toolCallId, $0) },
+                                 uniquingKeysWith: { _, last in last })
         var events: [TimelineEvent] = []
         for message in conv.messages {
             switch message.role {
@@ -849,7 +853,11 @@ public final class NativeSwiftBackend: WorkbenchBackend {
             case .assistant:
                 events.append(TimelineEvent.assistantText(message.content, agentMode: .build))
                 for call in message.toolCalls ?? [] {
-                    events.append(TimelineEvent.toolCall(id: call.id, name: call.name, arguments: call.arguments, state: .success, agentMode: .build))
+                    let result = results[call.id]
+                    var event = TimelineEvent.toolCall(id: call.id, name: call.name, arguments: call.arguments,
+                                                       state: result?.error == nil ? .success : .failed, agentMode: .build)
+                    event.toolOutput = result.map { $0.output.isEmpty ? ($0.error ?? "") : $0.output }
+                    events.append(event)
                 }
                 for result in message.toolResults ?? [] {
                     events.append(TimelineEvent.toolResult(

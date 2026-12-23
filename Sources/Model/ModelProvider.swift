@@ -487,7 +487,7 @@ public actor RemoteModelProvider: @preconcurrency ModelProvider {
     static func probeResult(for error: Error) -> ModelProbeResult {
         if let error = error as? URLError {
             return error.code == .timedOut
-                ? .checked(.failed("Tardó más de \(Int(probeTimeout)) segundos en responder"))
+                ? .checked(.slow)
                 : .inconclusive("No pude conectar con el proveedor. Revisa tu internet y vuelve a probar.")
         }
         guard let error = error as? ModelProviderError else {

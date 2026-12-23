@@ -634,7 +634,7 @@ public struct ToolCallCollapsedView: View {
 
     /// The person said no: that is not an error of the tool.
     private var wasDenied: Bool {
-        event.toolState == .failed && event.toolOutput?.hasPrefix(PermissionDenial.marker) == true
+        event.toolState == .failed && PermissionDenial.isDenial(event.toolOutput)
     }
 
     private var shownTitle: String {

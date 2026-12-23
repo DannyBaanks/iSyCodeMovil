@@ -45,6 +45,10 @@ public enum RuntimeReadinessState: Equatable, Sendable {
         }
     }
 
+    /// Nothing for the person to choose: ready, or about to be (the app is restoring the
+    /// model they already picked).
+    public var needsNoChoice: Bool { isUsableForChat || self == .checking }
+
     public var isUsableForChat: Bool {
         switch self {
         case .ready, .demo: return true
