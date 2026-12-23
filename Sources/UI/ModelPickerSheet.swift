@@ -183,7 +183,8 @@ public struct ModelPickerSheet: View {
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if !isSelected {
-                Button("Quitar", role: .destructive) { remove(model) }
+                // The app's tint would paint it white on white.
+                Button("Quitar", role: .destructive) { remove(model) }.tint(OCColor.danger)
             }
             if isTestable(model) {
                 Button("Probar") { startTest([model]) }.tint(OCColor.info)
@@ -281,7 +282,7 @@ public struct ModelPickerSheet: View {
     private var failedModels: [ModelInfo] {
         testable.filter { model in
             if let selectedModel, matches(selectedModel, model) { return false }
-            return catalog.check(route: model.route, model: model.apiModelId ?? "")?.answers == false
+            return catalog.check(route: model.route, model: model.apiModelId ?? "")?.isBroken == true
         }
     }
 
@@ -357,6 +358,7 @@ public struct ModelPickerRow: View {
     /// Why it failed, or the exact id the provider uses.
     private var detail: String? {
         if case .failed(let reason) = check { return reason }
+        if check == .slow { return "No contestó a tiempo. Puedes probarlo otra vez." }
         if model.isLocal { return "En este iPhone" }
         return model.apiModelId == model.name ? nil : model.apiModelId
     }
@@ -364,7 +366,7 @@ public struct ModelPickerRow: View {
     private func tint(for check: ModelCheck) -> Color {
         switch check {
         case .ok: return OCColor.success
-        case .chatOnly: return OCColor.warning
+        case .chatOnly, .slow: return OCColor.warning
         case .failed: return OCColor.danger
         }
     }

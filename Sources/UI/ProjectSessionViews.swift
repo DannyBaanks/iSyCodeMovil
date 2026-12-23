@@ -354,6 +354,7 @@ public struct SessionListView: View {
                             } label: {
                                 Label("Eliminar", systemImage: "trash")
                             }
+                            .tint(OCColor.danger)
                         }
                     }
                 }

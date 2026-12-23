@@ -836,6 +836,7 @@ public struct SecretVaultSheet: View {
                                 } label: {
                                     Label("Eliminar", systemImage: "trash")
                                 }
+                                .tint(OCColor.danger)
                             }
                         }
                     }

@@ -95,6 +95,9 @@ final class ModelCatalogTests: XCTestCase {
     func testExplainsWhyAModelFailed() {
         XCTAssertEqual(RemoteModelProvider.probeResult(for: ModelProviderError.invalidRequest("HTTP 404: Function not found")),
                        .checked(.failed("No está disponible para tu cuenta")))
+        // A busy model isn't a broken one: it must not end up in "Quitar los que no sirven".
+        XCTAssertEqual(RemoteModelProvider.probeResult(for: URLError(.timedOut)), .checked(.slow))
+        XCTAssertFalse(ModelCheck.slow.isBroken)
         if case .checked = RemoteModelProvider.probeResult(for: ModelProviderError.rateLimited(retryAfter: 5)) {
             XCTFail("Un límite no dice nada del modelo")
         }
@@ -147,6 +150,7 @@ final class ModelCatalogTests: XCTestCase {
         XCTAssertEqual(ModelDisplayName.friendly("gpt-6-astra"), "GPT-6 Astra")
         XCTAssertEqual(ModelDisplayName.friendly("minimaxai/minimax-m3.1-flash"), "MiniMax M3.1 Flash")
         XCTAssertEqual(ModelDisplayName.friendly("qwen/qwen4-35b-a3b:free"), "Qwen4 35B (free)")
+        XCTAssertEqual(ModelDisplayName.friendly("nvidia/nemotron-3.5-bolt-e4b"), "Nemotron 3.5 Bolt E4B")
         XCTAssertEqual(ModelDisplayName.friendly("Grok en tu computadora"), "Grok en tu computadora")
         XCTAssertEqual(ModelDisplayName.short("nvidia/nemotron-3-ultra-550b-a55b"), "Nemotron 3 Ultra")
         XCTAssertEqual(ModelDisplayName.short("google/gemma-3-12b-it"), "Gemma 3 12B")

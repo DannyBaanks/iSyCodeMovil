@@ -590,29 +590,41 @@ struct ComputerDetailView: View {
 struct ToolPolicyRow: View {
     let title: String
     let toolName: String
+    /// Tools that only read never show the card, so "Preguntar" would promise something
+    /// that doesn't happen: they are either allowed or not.
+    let onlyReads: Bool
     @Binding var version: Int
 
     var body: some View {
-        Picker(selection: Binding(
-            get: { _ = version; return ToolPolicy.choice(for: toolName) },
-            set: { ToolPolicy.setChoice($0, for: toolName); version += 1 }
-        )) {
-            ForEach(ToolPolicyChoice.allCases) { choice in
-                Text(choice.label).tag(choice)
-            }
-        } label: {
+        HStack(spacing: OCSpacing.base) {
             Text(title)
                 .font(.subheadline)
                 .foregroundColor(OCColor.textPrimary)
+                .accessibilityHidden(true)
+            Spacer(minLength: 0)
+            Picker(title, selection: Binding(
+                get: { _ = version; return shown(ToolPolicy.choice(for: toolName)) },
+                set: { ToolPolicy.setChoice($0, for: toolName); version += 1 }
+            )) {
+                ForEach(onlyReads ? [.ask, .never] : ToolPolicyChoice.allCases) { choice in
+                    Text(onlyReads && choice == .ask ? "Permitida" : choice.label).tag(choice)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
+            .tint(OCColor.textSecondary)
+            .accessibilityIdentifier("tool-policy-\(toolName)")
         }
-        .pickerStyle(.menu)
-        .tint(OCColor.textSecondary)
-        .accessibilityIdentifier("tool-policy-\(toolName)")
+    }
+
+    private func shown(_ choice: ToolPolicyChoice) -> ToolPolicyChoice {
+        onlyReads && choice == .always ? .ask : choice
     }
 }
 
 /// The tools of a connector in two groups, the ones that only read and the ones that change something.
-/// The reading group can be allowed or asked for all at once; the other is always decided one by one.
+/// The reading group can be allowed or taken away all at once; the other is always decided one by one.
 struct ToolPolicySections: View {
     struct Item: Identifiable {
         let id: String
@@ -630,43 +642,43 @@ struct ToolPolicySections: View {
     var body: some View {
         if !reading.isEmpty {
             Section {
-                rows(reading)
+                rows(reading, onlyReads: true)
             } header: {
                 HStack {
                     Text("Solo leen")
                     Spacer()
                     Menu("Todas") {
-                        ForEach(ToolPolicyChoice.allCases) { choice in
-                            Button(choice.label) {
-                                for item in reading { ToolPolicy.setChoice(choice, for: item.id) }
-                                version += 1
-                            }
-                        }
+                        Button("Permitir todas") { setAllReading(.ask) }
+                        Button("Quitar todas") { setAllReading(.never) }
                     }
                     .font(.footnote)
                     .textCase(nil)
                     .accessibilityIdentifier("tool-policy-all-reading")
                 }
             } footer: {
-                if changing.isEmpty { Text(Self.legend) }
+                Text("No cambian nada, así que no te preguntan. Con No, el asistente no las ve.")
             }
         }
         if !changing.isEmpty {
             Section {
-                rows(changing)
+                rows(changing, onlyReads: false)
             } header: {
                 Text("Cambian algo")
             } footer: {
-                Text("\(changesDetail) \(Self.legend)")
+                Text(["Siempre: no te pregunta. Preguntar: te muestra una tarjeta antes. No: el asistente no la ve.", changesDetail]
+                    .filter { !$0.isEmpty }.joined(separator: " "))
             }
         }
     }
 
-    private static let legend = "Siempre: no te pregunta. Preguntar: te muestra una tarjeta antes. No: el asistente no la ve."
+    private func setAllReading(_ choice: ToolPolicyChoice) {
+        for item in reading { ToolPolicy.setChoice(choice, for: item.id) }
+        version += 1
+    }
 
-    private func rows(_ list: [Item]) -> some View {
+    private func rows(_ list: [Item], onlyReads: Bool) -> some View {
         ForEach(list) { item in
-            ToolPolicyRow(title: item.title, toolName: item.id, version: $version)
+            ToolPolicyRow(title: item.title, toolName: item.id, onlyReads: onlyReads, version: $version)
         }
     }
 }

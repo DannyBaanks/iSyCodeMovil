@@ -110,7 +110,10 @@ public enum ModelDisplayName {
         let known = ["gpt": "GPT", "glm": "GLM", "vl": "VL", "oss": "OSS", "ai": "AI", "xs": "XS", "minimax": "MiniMax",
                      "deepseek": "DeepSeek", "chatgpt": "ChatGPT", "vlm": "VLM"]
         if let word = known[token.lowercased()] { return word }
-        if isSize(token.uppercased()) { return token.uppercased() }
+        // "550b", and "e4b" (effective size) in small models.
+        if isSize(token.uppercased()) || token.range(of: #"^[eE]\d+[bB]$"#, options: .regularExpression) != nil {
+            return token.uppercased()
+        }
         return token.prefix(1).uppercased() + token.dropFirst()
     }
 }

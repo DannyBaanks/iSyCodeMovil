@@ -28,7 +28,7 @@ public struct CustomModelProvider: Codable, Equatable, Identifiable, Sendable {
 
     var provider: SandboxModelProvider {
         SandboxModelProvider(
-            id: id, name: name, description: host,
+            id: id, name: name, description: name == host ? "API compatible con OpenAI" : host,
             keyPlaceholder: "Clave (si la pide)", baseURL: baseURL,
             preferredModels: model.isEmpty ? [] : [model], fallbackModel: model,
             apiKeyURL: nil

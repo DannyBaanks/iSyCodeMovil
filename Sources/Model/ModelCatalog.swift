@@ -6,17 +6,27 @@ public enum ModelCheck: Codable, Equatable, Sendable {
     case ok
     /// Answers, but the provider refuses requests that carry tools.
     case chatOnly
+    /// Didn't answer in time. It may be busy today, so it is never offered for removal.
+    case slow
     case failed(String)
 
     public var answers: Bool {
-        if case .failed = self { return false }
-        return true
+        switch self {
+        case .ok, .chatOnly: return true
+        case .slow, .failed: return false
+        }
+    }
+
+    public var isBroken: Bool {
+        if case .failed = self { return true }
+        return false
     }
 
     public var badge: String {
         switch self {
         case .ok: return "OK"
         case .chatOnly: return "Solo chat"
+        case .slow: return "Lento"
         case .failed: return "No sirve"
         }
     }
