@@ -430,7 +430,7 @@ public struct ShadowStyle {
 public struct IysToggleStyle: ToggleStyle {
     public init() {}
 
-    public func makeBody(configuration: Configuration) -> some View {
+    public func makeBody(configuration: ToggleStyleConfiguration) -> some View {
         Toggle(configuration)
             .toggleStyle(.switch)
             .tint(IysThemePreferences.active.toggleTint)
