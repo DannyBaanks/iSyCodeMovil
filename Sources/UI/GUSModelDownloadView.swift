@@ -485,6 +485,7 @@ public struct GUSModelDownloadView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
+            .foregroundColor(OCColor.onAccent)
         case .downloading(let progress):
             VStack(alignment: .leading, spacing: 6) {
                 ProgressView(value: progress)
@@ -505,6 +506,7 @@ public struct GUSModelDownloadView: View {
                 }
                 .disabled(manager.selectedModelID == manifest.id)
                 .buttonStyle(.borderedProminent)
+                .foregroundColor(OCColor.onAccent)
                 Button("Eliminar", role: .destructive) { modelPendingDeletion = manifest.id }
                     .buttonStyle(.bordered)
             }

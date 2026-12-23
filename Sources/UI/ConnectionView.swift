@@ -561,11 +561,13 @@ struct SandboxKeySheet: View {
                     .background(OCColor.bgBase)
                     .overlay(Rectangle().stroke(Color.white.opacity(0.18), lineWidth: 1))
 
-                    Link(destination: provider.apiKeyURL) {
-                        Label("Obtener clave de \(provider.name)", systemImage: "arrow.up.right.square")
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundColor(IysThemePreferences.active.accent)
-                            .padding(.top, 10)
+                    if let apiKeyURL = provider.apiKeyURL {
+                        Link(destination: apiKeyURL) {
+                            Label("Obtener clave de \(provider.name)", systemImage: "arrow.up.right.square")
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundColor(IysThemePreferences.active.accent)
+                                .padding(.top, 10)
+                        }
                     }
                 }
 

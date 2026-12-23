@@ -195,8 +195,9 @@ struct ComputerRow: View {
                     .font(.body.weight(.medium))
                     .foregroundColor(OCColor.textPrimary)
                     .lineLimit(1)
-                HStack(spacing: 5) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Circle().fill(state.tint).frame(width: 7, height: 7)
+                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1.5 }
                     Text(state.text)
                         .font(.footnote)
                         .foregroundColor(OCColor.textSecondary)
@@ -240,6 +241,9 @@ struct ComputerRow: View {
     private var state: RowState {
         switch entry {
         case .isymcp:
+            if isymcp.needsPairing {
+                return RowState(text: "Ya no reconoce este iPhone. Vuelve a emparejarla.", tint: OCColor.danger, action: nil)
+            }
             if let since = isymcp.unreachableSince {
                 return RowState(text: "Sin conexión \(RelativeAgo.text(since: since)). Revisa que esté encendida y en Tailscale.",
                                 tint: OCColor.textFaint, action: ("Reconectar", .reconnect))
@@ -248,8 +252,7 @@ struct ComputerRow: View {
                 return RowState(text: "Comprobando…", tint: OCColor.warning, action: nil)
             }
             let tools = isymcp.remoteTools.count
-            let detail = tools > 0 ? "\(ToolCount.text(tools)) para el asistente" : "Lista para el asistente"
-            return RowState(text: "Conectada · \(detail)", tint: OCColor.success, action: nil)
+            return RowState(text: tools > 0 ? "Conectada · \(ToolCount.text(tools))" : "Conectada", tint: OCColor.success, action: nil)
         case .agent(let link):
             let active = store.activeComputerLink?.id == link.id
             if active {
@@ -312,6 +315,7 @@ struct PendingComputerRequestRow: View {
                     Label("Una vez", systemImage: "faceid")
                 }
                 .buttonStyle(.borderedProminent)
+                .foregroundColor(OCColor.onAccent)
                 Button("1 hora") {
                     Task { await isymcp.allow(request, hours: 1) }
                 }
@@ -434,6 +438,7 @@ struct ComputerDetailView: View {
     private var subtitle: String {
         switch entry {
         case .isymcp:
+            if isymcp.needsPairing { return "Vuelve a emparejarla con su código QR" }
             if let since = isymcp.unreachableSince { return "Sin conexión \(RelativeAgo.text(since: since))" }
             if let last = isymcp.lastRefresh { return "Conectada por ISyMCP · \(RelativeAgo.text(since: last))" }
             return "ISyMCP"
@@ -453,7 +458,6 @@ struct ComputerDetailView: View {
                 get: { _ = policyVersion; return ToolPolicy.isConnectorEnabled(ToolPolicy.computerID) },
                 set: { ToolPolicy.setConnectorEnabled($0, ToolPolicy.computerID); policyVersion += 1 }
             ))
-            .tint(IysThemePreferences.active.accent)
         } footer: {
             Text("Apagada, el asistente no ve sus herramientas en ninguna conversación.")
         }
@@ -507,12 +511,18 @@ struct ComputerDetailView: View {
 
         if !isymcp.activity.isEmpty {
             Section("Actividad") {
-                ForEach(isymcp.activity.prefix(8)) { item in
+                ForEach(ISyMCPActivity.grouped(isymcp.activity).prefix(8)) { item in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(item.text)
+                        Text(item.headline)
                             .font(.subheadline)
                             .foregroundColor(OCColor.textPrimary)
-                            .lineLimit(2)
+                        if let command = item.command {
+                            Text(command)
+                                .font(.caption.monospaced())
+                                .foregroundColor(OCColor.textSecondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
                         if let date = item.date {
                             Text(RelativeAgo.text(since: date))
                                 .font(.caption)
@@ -920,6 +930,9 @@ struct QRCodeScannerView: UIViewControllerRepresentable {
             qualityLevel: .balanced,
             recognizesMultipleItems: false,
             isHighFrameRateTrackingEnabled: false,
+            // Apple's hints only come in the phone's language when the app declares it, and
+            // showed "Slow down." over our own Spanish instructions.
+            isGuidanceEnabled: false,
             isHighlightingEnabled: true
         )
         controller.delegate = context.coordinator

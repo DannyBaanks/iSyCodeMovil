@@ -283,6 +283,7 @@ public struct ActiveSessionView: View {
                 get: { sessionState.selectedModel },
                 set: { if let model = $0 { store.setModel(model) } }
             ), models: store.availableModels)
+                .environmentObject(store)
         }
         .sheet(isPresented: $showSandboxPanel) {
             SandboxPanelView()
@@ -445,27 +446,6 @@ struct ChatSurfaceView: View {
                     }
                 }
                 .animation(reduceMotion ? nil : OCMotion.softOut(), value: store.activeSequenceScope != nil)
-                // Solo cuando el agente espera algo de la persona. "Listo para seguir"
-                // repetía lo que ya dicen el subtítulo del header y el chip del compositor.
-                ZStack {
-                    if sessionState.pendingPermission != nil || sessionState.pendingQuestion != nil {
-                        ChatActivityBar(
-                            isProcessing: sessionState.isProcessing,
-                            needsApproval: sessionState.pendingPermission != nil,
-                            needsAnswer: sessionState.pendingQuestion != nil,
-                            agentMode: sessionState.agentMode,
-                            modelName: sessionState.selectedModel?.name
-                        )
-                        .padding(.horizontal, OCSpacing.contentMargin)
-                        .padding(.top, OCSpacing.sm)
-                        .padding(.bottom, OCSpacing.xs)
-                    }
-                }
-                .animation(
-                    reduceMotion ? nil : OCMotion.softOut(),
-                    value: sessionState.pendingPermission != nil || sessionState.pendingQuestion != nil
-                )
-
                 // The GeometryReader answers a size question with the space it is offered and never
                 // asks its content. Without it, the stacks above probe this area with an infinite
                 // height, the ScrollView measures the whole chat (every message and its markdown)
@@ -817,94 +797,6 @@ private struct SequenceScopeBanner: View {
         .padding(.vertical, 7)
         .background(OCColor.warning.opacity(0.10))
         .overlay(Rectangle().frame(height: 0.5).foregroundColor(OCColor.warning.opacity(0.30)), alignment: .bottom)
-        .ocBlurReplaceTransition()
-    }
-}
-
-private struct ChatActivityBar: View {
-    let isProcessing: Bool
-    let needsApproval: Bool
-    let needsAnswer: Bool
-    let agentMode: AgentMode
-    let modelName: String?
-
-    private var title: String {
-        if needsApproval { return "Esperando tu aprobación" }
-        if needsAnswer { return "Esperando tu respuesta" }
-        if isProcessing { return "Agente trabajando" }
-        return "Listo para seguir"
-    }
-
-    private var symbol: String {
-        if needsApproval { return "exclamationmark.shield.fill" }
-        if needsAnswer { return "bubble.left.and.bubble.right" }
-        if isProcessing { return "arrow.triangle.2.circlepath" }
-        return "checkmark.circle.fill"
-    }
-
-    private var modeTitle: String {
-        switch agentMode {
-        case .build: return "Construir"
-        case .plan: return "Planear"
-        case .explore: return "Explorar"
-        case .review: return "Revisar"
-        case .custom: return "Personalizado"
-        }
-    }
-
-    private var statusColor: Color {
-        if needsApproval { return OCColor.warning }
-        if needsAnswer { return OCColor.info }
-        if isProcessing { return agentMode.color }
-        return OCColor.success
-    }
-
-    var body: some View {
-        HStack(spacing: OCSpacing.base) {
-            Group {
-                if isProcessing && !needsApproval && !needsAnswer {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(statusColor)
-                } else {
-                    Image(systemName: symbol)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(statusColor)
-                }
-            }
-            .frame(width: 18, height: 18)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(OCColor.textPrimary)
-                    .lineLimit(1)
-                HStack(spacing: 5) {
-                    Text(modeTitle)
-                    if let modelName, !modelName.isEmpty {
-                        Text("·")
-                        Text(modelName)
-                            .lineLimit(1)
-                    }
-                }
-                .font(OCTypography.meta)
-                .foregroundColor(OCColor.textFaint)
-                .lineLimit(1)
-            }
-
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, OCSpacing.md)
-        .padding(.vertical, OCSpacing.sm)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(OCColor.bgBase)
-        .clipShape(OCRoundedRect(OCRadius.r12))
-        .overlay {
-            OCRoundedRect(OCRadius.r12)
-                .stroke(statusColor.opacity(0.22), lineWidth: 1)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("chat-activity-status")
         .ocBlurReplaceTransition()
     }
 }

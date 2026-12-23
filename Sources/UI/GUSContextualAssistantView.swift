@@ -240,6 +240,7 @@ public struct GUSContextualSheet: View {
                         self.proposal = nil
                     }
                     .buttonStyle(.borderedProminent)
+                    .foregroundColor(OCColor.onAccent)
                     .accessibilityIdentifier("gus-apply-proposal")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

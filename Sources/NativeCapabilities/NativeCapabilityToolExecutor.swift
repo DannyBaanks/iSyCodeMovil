@@ -905,16 +905,16 @@ public actor NativeCapabilityToolExecutor: @preconcurrency ToolExecutor {
             "body": .init(type: "string", description: "Notification text"),
             "delay_seconds": .init(type: "string", description: "Delay in seconds as a number")
         ], required: ["title", "body", "delay_seconds"], capabilities: .init(isDestructive: true,
-            approvalReason: "Schedule a local notification on this iPhone? iOS may show its own permission prompt.", requiresApprovalEveryTime: true)),
+            approvalReason: "Va a programar un aviso en este iPhone. iOS puede pedirte permiso para mostrarlo.", requiresApprovalEveryTime: true)),
         AgentTool(name: "notifications.cancel", description: "Cancel a local notification previously scheduled by iSyCode.", properties: [
             "notification_id": .init(type: "string", description: "Exact ID returned by notifications.schedule")
         ], required: ["notification_id"], capabilities: .init(isDestructive: true,
-            approvalReason: "Cancel this local notification on your iPhone?", requiresApprovalEveryTime: true)),
+            approvalReason: "Va a cancelar este aviso de tu iPhone.", requiresApprovalEveryTime: true)),
         AgentTool(name: "shortcuts.run", description: "Open only the single Apple Shortcut configured by the user in iSyCode Settings. Requires approval each time and may switch to Shortcuts; completion is not observable.", properties: [
             "shortcut_id": .init(type: "string", description: "Configured shortcut reference returned by settings"),
             "text": .init(type: "string", description: "Optional text input for the shortcut")
         ], required: ["shortcut_id"], capabilities: .init(isDestructive: true,
-            approvalReason: "Open the user-configured shortcut in Apple Shortcuts? It may perform external actions.", requiresApprovalEveryTime: true)),
+            approvalReason: "Va a abrir tu atajo en la app Atajos. El atajo puede hacer cosas fuera de iSyCode.", requiresApprovalEveryTime: true)),
         AgentTool(name: "browser_navigate", description: "Abre una página web en el navegador integrado de iSyCode (sin salir de la app).", properties: [
             "url": .init(type: "string", description: "Dirección web (https://...)")
         ], required: ["url"], capabilities: .init(requiresNetwork: true)),

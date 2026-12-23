@@ -38,7 +38,7 @@ public struct UnifiedSettingsView: View {
                 Button {
                     router.showGoogleOAuthSetupSheet = true
                 } label: {
-                    Label("Conectar o cambiar tu cuenta de Google", systemImage: "person.crop.circle.badge.checkmark")
+                    Label("Cuenta de Google", systemImage: "person.crop.circle.badge.checkmark")
                 }
                 .accessibilityIdentifier("settings-google-oauth")
             }
@@ -134,7 +134,7 @@ public struct UnifiedSettingsView: View {
                 Button {
                     showAssistantOptionsSheet = true
                 } label: {
-                    Label("Avisos de tu computadora y del correo", systemImage: "bell")
+                    Label("Avisos", systemImage: "bell")
                 }
             }
 
@@ -152,7 +152,6 @@ public struct UnifiedSettingsView: View {
                             .foregroundColor(OCColor.textSecondary)
                     }
                 }
-                .tint(IysThemePreferences.active.accent)
 
                 Toggle(isOn: Binding(
                     get: { assistant.developerMode },
@@ -165,7 +164,6 @@ public struct UnifiedSettingsView: View {
                             .foregroundColor(OCColor.textSecondary)
                     }
                 }
-                .tint(IysThemePreferences.active.accent)
 
                 if assistant.developerMode {
                     NavigationLink("Registro técnico de eventos") {

@@ -318,11 +318,12 @@ public final class NativeSwiftBackend: WorkbenchBackend {
                 }
                 return
             }
-            guard let key = try await ps.loadAPIKey(provider: provider.id), !key.isEmpty else { continue }
+            let key = try await ps.loadAPIKey(provider: provider.id) ?? ""
+            // A server on the person's own network may need no key, but only if they chose it.
+            guard !key.isEmpty || (provider.isCustom && providerID == preference) else { continue }
             do {
                 try await installRemoteProvider(id: provider.id, display: provider.name, key: key,
                     baseURL: provider.baseURL, preferred: provider.preferredModels, fallback: provider.fallbackModel,
-                    curatedOnly: provider.curatedOnly,
                     savedModelName: providerID == preference ? configuration?.defaultModelName : nil)
             } catch ModelProviderError.authenticationFailed where providerID != preference {
                 continue
@@ -385,7 +386,6 @@ public final class NativeSwiftBackend: WorkbenchBackend {
         baseURL: String,
         preferred: [String],
         fallback: String,
-        curatedOnly: Bool = false,
         savedModelName: String? = nil
     ) async throws {
         let remote = RemoteModelProvider(
@@ -398,19 +398,53 @@ public final class NativeSwiftBackend: WorkbenchBackend {
         )
         try await remote.configure(ModelConfiguration(apiKey: key, baseURL: baseURL))
         let listed = await remote.availableModels
-        let models = SandboxModelCatalog.orderedModelIDs(available: listed, preferred: preferred, fallback: fallback, curatedOnly: curatedOnly)
-        modelProvider = remote
-        if let savedModelName, models.contains(savedModelName) {
-            activeModelName = savedModelName
-        } else {
-            activeModelName = models.contains(fallback) ? fallback : models[0]
+        let models = Self.catalog(listed: listed, providerID: id, preferred: preferred, fallback: fallback)
+        guard let starting = SandboxModelCatalog.startingModel(in: models, saved: savedModelName, fallback: fallback) else {
+            throw ModelProviderError.networkError("\(display) no publicó sus modelos. Edita el proveedor y escribe el nombre del modelo.")
         }
+        modelProvider = remote
+        activeModelName = starting
         providerID = id
         providerDisplay = display
         providerModelIDs = models
         isDualSmolActive = false
         invalidateLoops()
         connectionStatusStorage = "sandbox · \(activeModelName ?? fallback)"
+    }
+
+    /// The live list, or the last one this provider published when it can't be reached.
+    private static func catalog(listed: [String], providerID: String, preferred: [String], fallback: String) -> [String] {
+        if !listed.isEmpty { SandboxModelCatalog.rememberListed(listed, providerID: providerID) }
+        let known = listed.isEmpty ? SandboxModelCatalog.lastListed(providerID: providerID) : listed
+        var models = SandboxModelCatalog.orderedModelIDs(available: known, preferred: preferred, fallback: fallback)
+        // The name typed for a custom server wins even if the server doesn't list it.
+        if providerID.hasPrefix(CustomModelProvider.idPrefix), !fallback.isEmpty, !models.contains(fallback) {
+            models.insert(fallback, at: 0)
+        }
+        return models
+    }
+
+    /// The provider whose models can be tested and refreshed: the API in use, never the
+    /// on-device model or the ChatGPT subscription.
+    public var testableProviderID: String? {
+        modelProvider is RemoteModelProvider ? providerID : nil
+    }
+
+    public func probeModel(_ model: String, of route: String) async -> ModelProbeResult {
+        guard providerID == route, let remote = modelProvider as? RemoteModelProvider else {
+            return .inconclusive("Cambiaste de proveedor durante la prueba.")
+        }
+        return await remote.probe(model: model)
+    }
+
+    /// Asks the provider for the models it publishes today.
+    public func refreshModelCatalog() async throws {
+        guard let remote = modelProvider as? RemoteModelProvider,
+              let provider = SandboxModelProvider.provider(id: providerID) else { return }
+        let listed = try await remote.refreshModels()
+        guard !listed.isEmpty, providerID == provider.id else { return }
+        providerModelIDs = Self.catalog(listed: listed, providerID: provider.id,
+                                        preferred: provider.preferredModels, fallback: provider.fallbackModel)
     }
 
     private func installChatGPTCodexProvider(savedModelName: String?) async throws {

@@ -43,9 +43,31 @@ public struct ISyMCPAPIError: LocalizedError, Sendable, Equatable {
 /// falling back to Keychain-stored P256 software keys only when Secure Enclave hardware is unavailable (Simulator/tests).
 public final class ISyMCPDeviceKeys: @unchecked Sendable {
     public static let shared = ISyMCPDeviceKeys()
-    private let service = "com.isyco.iyscodemovil.isymcp.keys"
+    private static let mainService = "com.isyco.iyscodemovil.isymcp.keys"
+    private let service: String
 
-    public init() {}
+    public init() { service = Self.mainService }
+    private init(service: String) { self.service = service }
+
+    /// New keys for a pairing in progress: the ones in use stay until the computer accepts these.
+    static func forNewPairing() -> ISyMCPDeviceKeys {
+        let keys = ISyMCPDeviceKeys(service: mainService + ".pending")
+        keys.reset()
+        return keys
+    }
+
+    /// Replaces these keys with the ones the computer just accepted.
+    func adopt(_ accepted: ISyMCPDeviceKeys) throws {
+        let found = try Self.accounts.compactMap { account in
+            try accepted.load(account: account).map { (account, $0) }
+        }
+        guard !found.isEmpty else { throw ISyMCPAPIError(code: "keychain_empty") }
+        reset()
+        for (account, data) in found { try store(account: account, data: data) }
+        accepted.reset()
+    }
+
+    private static let accounts = ["read", "approve", "sw.read", "sw.approve"]
 
     public func publicKeyBase64(_ kind: ISyMCPKeyKind) throws -> String {
         if SecureEnclave.isAvailable {
@@ -73,7 +95,7 @@ public final class ISyMCPDeviceKeys: @unchecked Sendable {
     }
 
     public func reset() {
-        for account in ["read", "approve", "sw.read", "sw.approve"] {
+        for account in Self.accounts {
             let q: [String: Any] = [
                 kSecClass as String: kSecClassGenericPassword,
                 kSecAttrService as String: service,
@@ -243,8 +265,10 @@ public final class ISyMCPClient: @unchecked Sendable {
     }
 
     public static func pair(baseURL: URL, code: String, name: String) async throws -> String {
-        let keys = ISyMCPDeviceKeys.shared
-        keys.reset()
+        // A wrong code or a computer that is off must not break the pairing that works today.
+        let keys = ISyMCPDeviceKeys.forNewPairing()
+        var accepted = false
+        defer { if !accepted { keys.reset() } }
         let readKey = try keys.publicKeyBase64(.read)
         let approveKey = try keys.publicKeyBase64(.approve)
         let msg = pairProofMessage(code: code, readKey: readKey, approveKey: approveKey)
@@ -271,6 +295,8 @@ public final class ISyMCPClient: @unchecked Sendable {
         guard let id = obj["device_id"] as? String, !id.isEmpty else {
             throw ISyMCPAPIError(code: "bad_response", detail: "El servidor no devolvió device_id.")
         }
+        accepted = true
+        try ISyMCPDeviceKeys.shared.adopt(keys)
         return id
     }
 }
@@ -311,6 +337,8 @@ public final class ISyMCPStore: ObservableObject {
     @Published public private(set) var activity: [ISyMCPActivity] = []
     /// When the last refresh failed, the moment it started failing (for "sin conexión desde…").
     @Published public private(set) var unreachableSince: Date?
+    /// The computer answered, but it no longer knows this iPhone: reconnecting won't fix it.
+    @Published public private(set) var needsPairing = false
 
     public init() {
         self.serverURLString = UserDefaults.standard.string(forKey: Self.serverKey) ?? ""
@@ -329,14 +357,8 @@ public final class ISyMCPStore: ObservableObject {
     }
 
     public func pair(rawServer: String, code: String) async {
-        var normalized = rawServer.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !normalized.hasPrefix("http://") && !normalized.hasPrefix("https://") {
-            normalized = "http://\(normalized)"
-        }
-        if let parsed = URL(string: normalized), parsed.port == nil {
-            normalized += ":8797"
-        }
-        guard let url = URL(string: normalized) else {
+        let candidates = Self.addresses(for: rawServer)
+        guard !candidates.isEmpty else {
             errorMessage = "Dirección de servidor inválida (usa la IP de Tailscale de tu PC)."
             return
         }
@@ -345,7 +367,8 @@ public final class ISyMCPStore: ObservableObject {
         defer { isBusy = false }
 
         do {
-            _ = try await ISyMCPClient.hello(baseURL: url)
+            let url = try await Self.firstAnswering(candidates)
+            let normalized = url.absoluteString
             #if canImport(UIKit)
             let deviceName = UIDevice.current.name
             #else
@@ -355,11 +378,38 @@ public final class ISyMCPStore: ObservableObject {
             serverURLString = normalized
             deviceID = pairedID
             errorMessage = nil
+            needsPairing = false
             statusSummary = "Emparejado con ISyMCP en \(url.host ?? normalized)"
             await refresh()
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Where to look for the computer. Typed without http or https, tries https first:
+    /// ISyMCP can serve either one.
+    nonisolated static func addresses(for raw: String) -> [URL] {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return [] }
+        let hasScheme = text.hasPrefix("http://") || text.hasPrefix("https://")
+        let options = hasScheme ? [text] : ["https://\(text)", "http://\(text)"]
+        return options.compactMap { option in
+            guard let url = URL(string: option), url.host != nil else { return nil }
+            return url.port == nil ? URL(string: option + ":8797") : url
+        }
+    }
+
+    private nonisolated static func firstAnswering(_ candidates: [URL]) async throws -> URL {
+        var failure: Error = ISyMCPAPIError(code: "bad_url")
+        for url in candidates {
+            do {
+                _ = try await ISyMCPClient.hello(baseURL: url)
+                return url
+            } catch {
+                failure = error
+            }
+        }
+        throw failure
     }
 
     public func unpair() {
@@ -378,6 +428,7 @@ public final class ISyMCPStore: ObservableObject {
         remoteTools = []
         activity = []
         unreachableSince = nil
+        needsPairing = false
         UserDefaults.standard.removeObject(forKey: Self.toolsKey)
     }
 
@@ -427,10 +478,12 @@ public final class ISyMCPStore: ObservableObject {
             statusSummary = "Conectado · \(activeConsoles.count) consola(s) · \(recentTasks.count) tarea(s)"
             errorMessage = nil
             unreachableSince = nil
+            needsPairing = false
             await refreshToolsAndActivity(client)
         } catch {
             // Preserve previous state on transient network failure (Section 4.5)
             errorMessage = error.localizedDescription
+            needsPairing = (error as? ISyMCPAPIError)?.code == "unknown_device"
             if unreachableSince == nil { unreachableSince = Date() }
         }
     }

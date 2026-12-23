@@ -22,7 +22,16 @@ public struct RuntimeSetupSheet: View {
     @State private var savedKeyProviders: Set<String> = []
     @State private var isApplying = false
     @State private var showProviderHelp = false
+    @State private var providers = SandboxModelProvider.all
+    @State private var customEditor: CustomEditor?
+    @State private var confirmDeleteCustom = false
     @FocusState private var keyFocused: Bool
+
+    /// The sheet that adds a provider by URL, or edits one already added.
+    private struct CustomEditor: Identifiable {
+        let existing: CustomModelProvider?
+        var id: String { existing?.id ?? "new" }
+    }
 
     public init(
         initialTrack: RuntimeSetupTrack = .connected,
@@ -42,7 +51,8 @@ public struct RuntimeSetupSheet: View {
         if selectedCloudProviderID == "chatgpt-oauth" {
             return chatgptOAuth.isSignedIn
         }
-        return savedKeyProviders.contains(selectedCloudProviderID)
+        // A server added by URL may not need a key; its sheet already checked it answers.
+        return selectedCloudProvider.isCustom || savedKeyProviders.contains(selectedCloudProviderID)
     }
 
     private var canStartSelectedCloud: Bool {
@@ -84,6 +94,23 @@ public struct RuntimeSetupSheet: View {
             }
             .sheet(isPresented: $showProviderHelp) {
                 ProviderDirectoryView()
+            }
+            .sheet(item: $customEditor) { editor in
+                CustomProviderSheet(existing: editor.existing) { saved in
+                    providers = SandboxModelProvider.all
+                    selectedCloudProviderID = saved.id
+                    Task { await loadSavedProviderKeys() }
+                }
+            }
+            .confirmationDialog(
+                "¿Quitar \(selectedCloudProvider.name)?",
+                isPresented: $confirmDeleteCustom,
+                titleVisibility: .visible
+            ) {
+                Button("Quitar", role: .destructive) { deleteSelectedCustomProvider() }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                Text("Se borran su dirección y su clave de este iPhone. Tus conversaciones se quedan.")
             }
             .task {
                 configureInitialSelection()
@@ -228,7 +255,7 @@ public struct RuntimeSetupSheet: View {
                     .font(OCTypography.sectionLabel)
                     .foregroundColor(OCColor.textFaint)
 
-                ForEach(SandboxModelProvider.all) { provider in
+                ForEach(providers) { provider in
                     let isSelected = selectedCloudProviderID == provider.id
                     let hasSaved = provider.id == "chatgpt-oauth" ? chatgptOAuth.isSignedIn : savedKeyProviders.contains(provider.id)
                     Button {
@@ -273,6 +300,36 @@ public struct RuntimeSetupSheet: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("runtime-provider-\(provider.id)")
                 }
+
+                Button {
+                    customEditor = CustomEditor(existing: nil)
+                } label: {
+                    HStack(spacing: OCSpacing.md) {
+                        Image(systemName: "plus.circle")
+                            .font(.system(size: 18))
+                            .foregroundColor(OCColor.iconPrimary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Otro proveedor")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(OCColor.textPrimary)
+                            Text("Cualquier API compatible con OpenAI: su dirección y tu clave.")
+                                .font(.system(size: 12.5))
+                                .foregroundColor(OCColor.textSecondary)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(OCSpacing.md)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .overlay(
+                        OCRoundedRect(OCRadius.r12)
+                            .stroke(OCColor.borderMuted, style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("runtime-provider-add-custom")
             }
 
             if selectedCloudProviderID == "gemini" {
@@ -309,6 +366,7 @@ public struct RuntimeSetupSheet: View {
                                 .font(.system(size: 14, weight: .semibold))
                         }
                         .buttonStyle(.borderedProminent)
+                        .foregroundColor(OCColor.onAccent)
                     } else if chatgptOAuth.isPolling {
                         HStack(spacing: 8) {
                             ProgressView()
@@ -325,6 +383,7 @@ public struct RuntimeSetupSheet: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
+                        .foregroundColor(OCColor.onAccent)
                     } else {
                         Label("Suscripción ChatGPT conectada. Pulsa continuar para activar.", systemImage: "checkmark.seal.fill")
                             .font(.system(size: 13))
@@ -337,6 +396,23 @@ public struct RuntimeSetupSheet: View {
                 }
                 .padding(OCSpacing.md)
                 .ocCard(radius: OCRadius.r12)
+            } else if selectedCloudProvider.isCustom {
+                HStack(spacing: OCSpacing.base) {
+                    Button {
+                        customEditor = CustomEditor(existing: CustomModelProvider.load().first { $0.id == selectedCloudProviderID })
+                    } label: {
+                        Label("Editar", systemImage: "pencil").frame(maxWidth: .infinity, minHeight: 32)
+                    }
+                    .accessibilityIdentifier("runtime-custom-edit")
+                    Button(role: .destructive) {
+                        confirmDeleteCustom = true
+                    } label: {
+                        Label("Quitar", systemImage: "trash").frame(maxWidth: .infinity, minHeight: 32)
+                    }
+                    .accessibilityIdentifier("runtime-custom-delete")
+                }
+                .font(.system(size: 14, weight: .medium))
+                .buttonStyle(.bordered)
             } else {
                 VStack(alignment: .leading, spacing: OCSpacing.sm) {
                     Text("API KEY DE \(selectedCloudProvider.name.uppercased())")
@@ -345,7 +421,7 @@ public struct RuntimeSetupSheet: View {
 
                     SecureField(
                         hasSavedKeyForSelected
-                            ? "Clave guardada en Keychain (pega otra para reemplazar)"
+                            ? "Clave guardada (pega otra para cambiarla)"
                             : selectedCloudProvider.keyPlaceholder,
                         text: $apiKeyDraft
                     )
@@ -360,10 +436,12 @@ public struct RuntimeSetupSheet: View {
                     .overlay(OCRoundedRect(OCRadius.r12).stroke(OCColor.borderBase, lineWidth: 1))
                     .accessibilityIdentifier("runtime-api-key-field")
 
-                    Link(destination: selectedCloudProvider.apiKeyURL) {
-                        Label("Obtener clave de \(selectedCloudProvider.name)", systemImage: "arrow.up.right.square")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundColor(IysThemePreferences.active.accent)
+                    if let apiKeyURL = selectedCloudProvider.apiKeyURL {
+                        Link(destination: apiKeyURL) {
+                            Label("Obtener clave de \(selectedCloudProvider.name)", systemImage: "arrow.up.right.square")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundColor(IysThemePreferences.active.accent)
+                        }
                     }
                 }
             }
@@ -497,6 +575,20 @@ public struct RuntimeSetupSheet: View {
             }
         }
         savedKeyProviders = found
+    }
+
+    private func deleteSelectedCustomProvider() {
+        let id = selectedCloudProviderID
+        guard id.hasPrefix(CustomModelProvider.idPrefix) else { return }
+        CustomModelProvider.delete(id: id)
+        SandboxModelCatalog.rememberListed([], providerID: id)
+        ModelCatalog.shared.forget(route: id)
+        providers = SandboxModelProvider.all
+        selectedCloudProviderID = providers.first?.id ?? "nvidia"
+        Task {
+            if let persistence = try? IOSPersistence() { try? await persistence.deleteAPIKey(provider: id) }
+            await loadSavedProviderKeys()
+        }
     }
 
     private func applyLocalRuntime() {

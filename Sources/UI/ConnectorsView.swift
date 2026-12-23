@@ -192,7 +192,6 @@ struct ConnectorRow: View {
                 set: { ToolPolicy.setConnectorEnabled($0, connectorID); version += 1 }
             ))
             .labelsHidden()
-            .tint(IysThemePreferences.active.accent)
         }
         .padding(.vertical, 2)
         .accessibilityIdentifier("connector-row-\(connectorID)")
@@ -234,7 +233,6 @@ struct GoogleConnectorDetailView: View {
                     get: { _ = version; return ToolPolicy.isConnectorEnabled(ToolPolicy.googleID) },
                     set: { ToolPolicy.setConnectorEnabled($0, ToolPolicy.googleID); version += 1 }
                 ))
-                .tint(IysThemePreferences.active.accent)
                 if let email = assistant.email {
                     LabeledContent("Cuenta", value: email)
                 }
@@ -290,7 +288,6 @@ struct MCPConnectorDetailView: View {
                         get: { _ = version; return ToolPolicy.isConnectorEnabled(connector.policyID) },
                         set: { ToolPolicy.setConnectorEnabled($0, connector.policyID); version += 1 }
                     ))
-                    .tint(IysThemePreferences.active.accent)
                 } footer: {
                     Text("Lo que el asistente mande a este conector sale de tu iPhone hacia ese servicio.")
                 }
@@ -481,7 +478,6 @@ struct ConversationConnectorsSection: View {
                         Label(item.title, systemImage: item.symbol)
                             .foregroundColor(OCColor.textPrimary)
                     }
-                    .tint(IysThemePreferences.active.accent)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("composer-connector-\(item.id)")
                 }

@@ -66,6 +66,7 @@ public struct IysCodeMovilApp: App {
                 .environmentObject(router)
                 .preferredColorScheme(IysAppearance(rawValue: appearance)?.colorScheme)
                 .tint(IysThemePreferences.active.accent)
+                .toggleStyle(IysToggleStyle())
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(OCColor.bgDeep.ignoresSafeArea())
         }

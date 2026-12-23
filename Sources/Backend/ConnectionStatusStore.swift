@@ -384,6 +384,16 @@ public enum HumanConfirmationFormatter {
         )
     }
 
+    /// The value of `key=…` when it is the only argument, or nil.
+    static func singleValue(_ arguments: String, key: String) -> String? {
+        let prefix = "\(key)="
+        guard arguments.hasPrefix(prefix) else { return nil }
+        let value = String(arguments.dropFirst(prefix.count))
+        // Arguments are joined as "a=…, b=…": anything that looks like a second one stays visible.
+        guard value.range(of: #"[,\n] ?[A-Za-z_]+="#, options: .regularExpression) == nil else { return nil }
+        return value.isEmpty ? nil : value
+    }
+
     public static func format(permission event: TimelineEvent) -> HumanConfirmationSummary {
         let tool = event.permissionTool ?? "herramienta"
         let command = event.permissionCommand ?? ""
@@ -428,18 +438,22 @@ public enum HumanConfirmationFormatter {
             readable.append(("Dónde", "\(resolved.0.name) (sale de este iPhone hacia ese servicio)"))
         }
         if !command.isEmpty {
-            readable.append(("Resumen", String(command.prefix(240))))
-        }
-        if let scope = event.permissionScope, !scope.isEmpty {
-            readable.append(("Dónde aplica", scope))
+            // "command=uptime" is how the tool receives it; the person approves "uptime".
+            let onlyCommand = Self.singleValue(command, key: "command")
+            let whole = onlyCommand ?? command
+            let shown = whole.count > 240 ? "\(whole.prefix(240))… Sigue en Detalles técnicos." : whole
+            readable.append((onlyCommand == nil ? "Qué va a hacer" : "Comando", shown))
         }
 
         var technical: [(String, String)] = [("Herramienta", tool)]
         if !command.isEmpty {
-            technical.append(("Payload", command))
+            technical.append(("Datos que recibe", command))
+        }
+        if let scope = event.permissionScope, !scope.isEmpty {
+            technical.append(("Alcance", scope))
         }
         if let id = event.permissionRequestId {
-            technical.append(("Request ID", id))
+            technical.append(("Identificador", id))
         }
 
         return HumanConfirmationSummary(

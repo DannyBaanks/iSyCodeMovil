@@ -577,7 +577,7 @@ public struct ToolCallCollapsedView: View {
         Button(action: onExpand) { rowContent }
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([toolTitle, statusTitle, toolDetail].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityLabel([wasDenied ? shownTitle : toolTitle, wasDenied ? nil : statusTitle, toolDetail].compactMap { $0 }.joined(separator: ", "))
             .accessibilityHint(event.isExpanded ? "Ocultar detalles" : "Ver detalles")
             .accessibilityAddTraits(.isButton)
     }
@@ -627,9 +627,19 @@ public struct ToolCallCollapsedView: View {
     }
 
     private var titleText: some View {
-        Text(event.toolState == .success ? Self.pastTense(toolTitle) : toolTitle)
+        Text(shownTitle)
             .font(OCTypography.toolLabel)
             .foregroundColor(OCColor.textPrimary)
+    }
+
+    /// The person said no: that is not an error of the tool.
+    private var wasDenied: Bool {
+        event.toolState == .failed && event.toolOutput?.hasPrefix(PermissionDenial.marker) == true
+    }
+
+    private var shownTitle: String {
+        if wasDenied { return "No lo permitiste" }
+        return event.toolState == .success ? Self.pastTense(toolTitle) : toolTitle
     }
 
     /// "Editando un archivo" reads as still running once it's done; Claude says "Editó".
@@ -669,6 +679,10 @@ public struct ToolCallCollapsedView: View {
             ProgressView()
                 .controlSize(.mini)
                 .tint(statusColor)
+        case .some(.failed) where wasDenied:
+            Image(systemName: "hand.raised")
+                .font(.caption.weight(.semibold))
+                .foregroundColor(OCColor.textFaint)
         case .some(.failed), .some(.permission), .some(.success):
             Image(systemName: event.toolState == .success ? "checkmark" : (event.toolState == .failed ? "xmark.circle.fill" : "exclamationmark.shield.fill"))
                 .font(.caption.weight(.semibold))
@@ -1497,6 +1511,7 @@ public struct PermissionView: View {
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, OCSpacing.xs)
             }
             .font(OCTypography.control)
@@ -1573,7 +1588,7 @@ public struct PermissionView: View {
                 }
 
                 if !isLimitedRemote && storeUsesFreshApproval {
-                    Text("En este iPhone, el siguiente cambio vuelve a pedir permiso.")
+                    Text("El siguiente cambio vuelve a pedirte permiso.")
                         .font(OCTypography.meta)
                         .foregroundColor(OCColor.textFaint)
                         .fixedSize(horizontal: false, vertical: true)

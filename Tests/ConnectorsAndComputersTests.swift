@@ -15,6 +15,44 @@ final class ConnectorsAndComputersTests: XCTestCase {
         super.tearDown()
     }
 
+    // MARK: Activity in plain words
+
+    func testActivityShowsTheCommandNotTheScript() throws {
+        let item = try XCTUnwrap(ISyMCPActivity(json: [
+            "ts": "2026-12-23T03:00:00Z", "action": "shell_exec", "decision": "allow",
+            "command": "set -e\numask 077\ncd /home/x && git status --short"
+        ]))
+        XCTAssertEqual(item.text, "Un agente pudo usar la terminal")
+        XCTAssertEqual(item.command, "git status --short")
+        let denied = try XCTUnwrap(ISyMCPActivity(json: ["ts": "1", "action": "tui.spawn", "decision": "deny"]))
+        XCTAssertEqual(denied.text, "No se permitió usar una consola de agente")
+    }
+
+    func testActivityGroupsEqualNeighbours() {
+        let rows = ["shell_exec", "shell.start", "phone pair", "shell_exec"].enumerated().compactMap { index, action in
+            ISyMCPActivity(json: ["ts": "\(index)", "action": action, "decision": "allow"])
+        }
+        let grouped = ISyMCPActivity.grouped(rows)
+        XCTAssertEqual(grouped.map(\.headline), ["Un agente pudo usar la terminal · 2 veces", "Se emparejó un iPhone", "Un agente pudo usar la terminal"])
+    }
+
+    // MARK: Addresses and permission card
+
+    func testTypedAddressTriesHTTPSFirst() {
+        XCTAssertEqual(ISyMCPStore.addresses(for: "100.101.102.103").map(\.absoluteString),
+                       ["https://100.101.102.103:8797", "http://100.101.102.103:8797"])
+        XCTAssertEqual(ISyMCPStore.addresses(for: "http://pc.ts.net:9000").map(\.absoluteString), ["http://pc.ts.net:9000"])
+        XCTAssertEqual(ISyMCPStore.addresses(for: "  "), [])
+    }
+
+    func testPermissionShowsTheCommandAlone() {
+        XCTAssertEqual(HumanConfirmationFormatter.singleValue("command=uptime", key: "command"), "uptime")
+        XCTAssertEqual(HumanConfirmationFormatter.singleValue("command=ls -la, src", key: "command"), "ls -la, src")
+        // A second argument is never hidden behind the first.
+        XCTAssertNil(HumanConfirmationFormatter.singleValue("command=ls, cwd=/etc", key: "command"))
+        XCTAssertNil(HumanConfirmationFormatter.singleValue("path=/etc", key: "command"))
+    }
+
     // MARK: One "Agregar computadora" for every link
 
     func testDetectsISyMCPLinkWithServerAndCode() throws {

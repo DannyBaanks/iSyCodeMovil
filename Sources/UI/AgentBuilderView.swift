@@ -490,7 +490,6 @@ public struct AgentBuilderView: View {
                         ))
                         .labelsHidden()
                         .accessibilityLabel(l1.name)
-                        .tint(IysThemePreferences.active.accent)
                     }
 
                     Text(l1.description)
@@ -1310,9 +1309,9 @@ public struct MyAgentsView: View {
                         .lineLimit(2)
 
                     HStack(spacing: 8) {
-                        Label("\(agent.enabledL0Tools.count) L0", systemImage: "wrench.fill")
+                        Label(ToolCount.text(agent.enabledL0Tools.count), systemImage: "wrench.fill")
                         if !agent.l1Tools.isEmpty {
-                            Label("\(agent.l1Tools.count) L1", systemImage: "square.stack.3d.up.fill")
+                            Label(agent.l1Tools.count == 1 ? "1 acción" : "\(agent.l1Tools.count) acciones", systemImage: "square.stack.3d.up.fill")
                         }
                         if agent.enabledL0Tools.contains("python_eval") {
                             Label("Python", systemImage: "terminal.fill")
