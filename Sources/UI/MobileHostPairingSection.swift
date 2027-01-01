@@ -26,7 +26,7 @@ public struct MobileHostPairingSection: View {
                     Text(hostStore.credential == nil ? "Conectar mi equipo" : "Equipo conectado")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(OCColor.textPrimary)
-                    Text(hostStore.credential == nil ? "PIN del escritorio, todavía sin sesiones" : "ISYCODE HOST")
+                    Text(hostStore.credential == nil ? "PIN de seis dígitos del escritorio" : "ISYCODE HOST")
                         .font(OCTypography.controlMonoStrong)
                         .tracking(0.8)
                         .foregroundColor(OCColor.textFaint)
@@ -91,7 +91,13 @@ public struct MobileHostPairingSection: View {
             }
 
             Button {
-                Task { await hostStore.pair(baseURL: trimmedHostURL, code: pairingCode) }
+                Task {
+                    await hostStore.pair(baseURL: trimmedHostURL, code: pairingCode)
+                    if hostStore.errorMessage == nil {
+                        enteringNewCode = false
+                        pairingCode = ""
+                    }
+                }
             } label: {
                 HStack(spacing: 8) {
                     if hostStore.isPairing {

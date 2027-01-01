@@ -10,6 +10,16 @@ final class IDEChatAPITests: XCTestCase {
         XCTAssertTrue(MobileHostAPI.isValidIDEMessage(String(repeating: "🙂", count: 4000)))
     }
 
+    func testInterruptedPairingCannotSendTheNewKeyToAnOldHost() throws {
+        let old = MobileHostCredential(baseURL: "https://old", keyID: "1", expiresAt: "", scopes: ["client:heartbeat"])
+        let new = MobileHostCredential(baseURL: "https://new", keyID: "2", expiresAt: "", scopes: ["ide:thread"])
+        let record = try PairedHostSecret(credential: new, apiKey: "example").encoded()
+        XCTAssertEqual(try PairedHostSecret.decode(record, for: new), "example")
+        XCTAssertThrowsError(try PairedHostSecret.decode(record, for: old))
+        XCTAssertThrowsError(try PairedHostSecret.decode("legacy", for: new))
+        XCTAssertEqual(try PairedHostSecret.decode("legacy", for: old), "legacy")
+    }
+
     func testHTTPRequiresLoopback() {
         let api = MobileHostAPI()
         XCTAssertNoThrow(try api.normalizedBaseURL("http://127.0.0.1:8766"))

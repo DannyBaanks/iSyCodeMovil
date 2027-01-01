@@ -239,6 +239,29 @@ public struct MobileHostAPI: Sendable {
     }
 }
 
+/// Bind each new secret to its exact host metadata inside the Keychain.
+/// A restart between Keychain and UserDefaults writes must fail closed.
+struct PairedHostSecret: Codable {
+    let credential: MobileHostCredential
+    let apiKey: String
+
+    func encoded() throws -> String {
+        "host-v2:" + (try JSONEncoder().encode(self)).base64EncodedString()
+    }
+
+    static func decode(_ value: String, for expected: MobileHostCredential) throws -> String {
+        let prefix = "host-v2:"
+        guard value.hasPrefix(prefix) else {
+            guard !expected.scopes.contains("ide:thread") else { throw MobileHostAPIError.unauthorized }
+            return value // Previously paired heartbeat-only hosts.
+        }
+        guard let bytes = Data(base64Encoded: String(value.dropFirst(prefix.count))),
+              let saved = try? JSONDecoder().decode(Self.self, from: bytes),
+              saved.credential == expected else { throw MobileHostAPIError.unauthorized }
+        return saved.apiKey
+    }
+}
+
 public actor MobileHostCredentialStore {
     private let keychain = KeychainHelper.shared
     private let defaults: UserDefaults
@@ -250,7 +273,8 @@ public actor MobileHostCredentialStore {
     }
 
     public func save(_ credential: MobileHostCredential, apiKey: String) async throws {
-        try await keychain.save(key: apiKeyKey, value: apiKey)
+        let bound = try PairedHostSecret(credential: credential, apiKey: apiKey).encoded()
+        try await keychain.save(key: apiKeyKey, value: bound)
         let data = try JSONEncoder().encode(credential)
         defaults.set(data, forKey: metadataKey)
     }
@@ -262,7 +286,7 @@ public actor MobileHostCredentialStore {
             defaults.removeObject(forKey: metadataKey)
             return nil
         }
-        return (credential, apiKey)
+        return (credential, try PairedHostSecret.decode(apiKey, for: credential))
     }
 
     public func clear() async throws {
