@@ -123,6 +123,18 @@ public struct ComputersView: View {
                 .accessibilityIdentifier("computers-add")
             }
 
+            Section {
+                NavigationLink {
+                    IDEChatView()
+                } label: {
+                    Label("Chat del IDE", systemImage: "bubble.left.and.bubble.right")
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("computers-ide-chat")
+            } footer: {
+                Text("Usa el PIN de la PC para ver la conversación que autorices allí.")
+            }
+
             if assistant.developerMode {
                 Section("Opciones técnicas") {
                     NavigationLink("Conexiones avanzadas (IP, sandbox, VPN, PIN)") {

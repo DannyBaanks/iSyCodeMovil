@@ -32,8 +32,19 @@ public final class MobileHostStore: ObservableObject {
     }
 
     @Published public private(set) var hostLiveness: MobileHostLiveness = .unknown
-    @Published public private(set) var heartbeatState: MobileHeartbeatState = .notPaired
-    @Published public private(set) var credential: MobileHostCredential?
+    @Published public private(set) var heartbeatState: MobileHeartbeatState = .notPaired {
+        didSet {
+            switch heartbeatState {
+            case .expired, .credentialRejected, .notPaired: ideChat = IDEChatState()
+            case .connecting, .paused, .unavailable: ideChat.hide()
+            case .connected: break
+            }
+        }
+    }
+    @Published public private(set) var credential: MobileHostCredential? {
+        didSet { if credential != oldValue { ideChat = IDEChatState() } }
+    }
+    @Published var ideChat = IDEChatState()
     @Published public private(set) var isPairing = false
     @Published public private(set) var errorMessage: String?
 
@@ -42,6 +53,7 @@ public final class MobileHostStore: ObservableObject {
     private let defaults: UserDefaults
     private var heartbeatTask: Task<Void, Never>?
     private var isAppActive = false
+    private var replacingSecret = false
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -66,6 +78,7 @@ public final class MobileHostStore: ObservableObject {
     public func pair(baseURL: String, code: String) async {
         guard !isPairing else { return }
         isPairing = true
+        ideChat.hide()
         errorMessage = nil
         hostLiveness = .checking
         defer { isPairing = false }
@@ -80,6 +93,10 @@ public final class MobileHostStore: ObservableObject {
                 deviceName: Self.deviceName
             )
             do {
+                // Keychain and metadata are written separately. An older heartbeat
+                // must never use the replacement secret with the previous base URL.
+                replacingSecret = true
+                defer { replacingSecret = false }
                 try await credentialStore.save(newCredential, apiKey: apiKey)
             } catch {
                 throw PairingStorageError.keychainWriteFailed
@@ -93,18 +110,24 @@ public final class MobileHostStore: ObservableObject {
         } catch {
             if hostLiveness == .checking { hostLiveness = .unavailable }
             heartbeatState = credential == nil ? .notPaired : heartbeatState
-            errorMessage = error.localizedDescription
+            if case MobileHostAPIError.rejected(let status, _) = error {
+                errorMessage = "La PC rechazó la conexión (HTTP \(status)). Verifica el PIN."
+            } else {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
     public func forgetCredential() async {
         stopHeartbeatLoop()
         do {
+            heartbeatState = .paused
             try await credentialStore.clear()
             credential = nil
             heartbeatState = .notPaired
             errorMessage = nil
         } catch {
+            heartbeatState = .credentialRejected
             errorMessage = "No se pudo eliminar la credencial del host del llavero."
         }
     }
@@ -142,6 +165,23 @@ public final class MobileHostStore: ObservableObject {
         }
     }
 
+    private func isCurrent(_ expected: MobileHostCredential) -> Bool {
+        !Task.isCancelled && isAppActive && !replacingSecret && credential == expected &&
+            heartbeatState != .expired && heartbeatState != .credentialRejected && heartbeatState != .paused
+    }
+
+    private func checkedKey(for expected: MobileHostCredential) async throws -> String {
+        let saved = try await credentialStore.load()
+        guard isCurrent(expected) else { throw CancellationError() }
+        guard let (stored, key) = saved, stored == expected, !key.isEmpty else {
+            throw MobileHostAPIError.unauthorized
+        }
+        guard let expiration = expected.expirationDate, expiration > Date() else {
+            throw MobileHostAPIError.expiredCredential
+        }
+        return key
+    }
+
     private func refreshHostAndHeartbeat() async {
         guard let credential else {
             hostLiveness = .unknown
@@ -156,32 +196,123 @@ public final class MobileHostStore: ObservableObject {
 
         do {
             try await api.checkHealth(baseURL: credential.baseURL)
+            guard isCurrent(credential) else { return }
             hostLiveness = .alive
         } catch {
+            guard isCurrent(credential) else { return }
             hostLiveness = .unavailable
         }
 
         do {
-            guard let (_, apiKey) = try await credentialStore.load(), !apiKey.isEmpty else {
-                heartbeatState = .credentialRejected
-                stopHeartbeatLoop()
-                return
-            }
+            let apiKey = try await checkedKey(for: credential)
+            guard isCurrent(credential) else { return }
             try await api.sendHeartbeat(
                 baseURL: credential.baseURL,
                 apiKey: apiKey,
                 clientID: clientIdentifier,
                 deviceName: Self.deviceName
             )
+            guard isCurrent(credential) else { return }
             heartbeatState = .connected
-        } catch MobileHostAPIError.expiredCredential {
+        } catch {
+            guard isCurrent(credential) else { return }
+            if !handleCredentialError(error) { heartbeatState = .unavailable }
+        }
+    }
+
+    private func handleCredentialError(_ error: Error) -> Bool {
+        switch error {
+        case MobileHostAPIError.expiredCredential, MobileHostAPIError.rejected(410, _):
+            heartbeatState = .expired
+        case MobileHostAPIError.unauthorized, MobileHostAPIError.rejected(401, _):
+            heartbeatState = .credentialRejected
+        default: return false
+        }
+        stopHeartbeatLoop()
+        return true
+    }
+
+    var ideCredential: MobileHostCredential? {
+        guard let credential, isAppActive, heartbeatState == .connected, !isPairing,
+              credential.scopes.contains("client:heartbeat"),
+              credential.scopes.contains("ide:thread") else { return nil }
+        return credential
+    }
+
+    private func mayUpdateChat(_ expected: MobileHostCredential) -> Bool {
+        guard !Task.isCancelled, ideCredential == expected else { return false }
+        guard let expiration = expected.expirationDate, expiration > Date() else {
             heartbeatState = .expired
             stopHeartbeatLoop()
-        } catch MobileHostAPIError.unauthorized {
-            heartbeatState = .credentialRejected
-            stopHeartbeatLoop()
+            return false
+        }
+        return true
+    }
+
+    func pollIDEChat(for expected: MobileHostCredential) async {
+        while mayUpdateChat(expected) {
+            do {
+                let key = try await checkedKey(for: expected)
+                guard mayUpdateChat(expected) else { return }
+                let snapshot = try await api.fetchIDEThread(baseURL: expected.baseURL, apiKey: key)
+                guard mayUpdateChat(expected) else { return }
+                try ideChat.replace(with: snapshot, keyID: expected.keyID)
+                if ideChat.delivery == .pending, let proposal = ideChat.proposal {
+                    do {
+                        let status = try await api.ideMessageStatus(
+                            baseURL: expected.baseURL, apiKey: key, requestID: proposal.id
+                        )
+                        guard mayUpdateChat(expected) else { return }
+                        try ideChat.receive(status, id: proposal.id)
+                    } catch MobileHostAPIError.rejected(404, _) {
+                        guard mayUpdateChat(expected) else { return }
+                        ideChat.statusNotFound()
+                    }
+                }
+            } catch {
+                guard mayUpdateChat(expected) else { return }
+                handleChatFailure(error)
+            }
+            do { try await Task.sleep(nanoseconds: 2_000_000_000) }
+            catch { return }
+        }
+    }
+
+    func submitIDEProposal() async {
+        guard let expected = ideCredential, ideChat.delivery == .sending,
+              let proposal = ideChat.proposal else { return }
+        do {
+            let key = try await checkedKey(for: expected)
+            guard mayUpdateChat(expected), ideChat.delivery == .sending,
+                  ideChat.proposal?.id == proposal.id else { return }
+            let result = try await api.submitIDEMessage(
+                baseURL: expected.baseURL, apiKey: key, requestID: proposal.id, text: proposal.text
+            )
+            guard mayUpdateChat(expected) else { return }
+            try ideChat.receive(result, id: proposal.id)
         } catch {
-            heartbeatState = .unavailable
+            guard mayUpdateChat(expected) else { return }
+            handleChatFailure(error, submission: proposal.id)
+        }
+    }
+
+    private func handleChatFailure(_ error: Error, submission: UUID? = nil) {
+        if handleCredentialError(error) { return }
+        ideChat.hide()
+        switch error {
+        case MobileHostAPIError.rejected(403, _):
+            ideChat = IDEChatState()
+            ideChat.problem = "Autoriza esta conversación en la PC."
+        case MobileHostAPIError.rejected(400, _), MobileHostAPIError.rejected(413, _),
+             MobileHostAPIError.rejected(422, _):
+            if let submission { try? ideChat.receive("rejected", id: submission) }
+            ideChat.problem = "La PC rechazó la solicitud."
+        case MobileHostAPIError.rejected(404, _):
+            ideChat.problem = "Abre la conversación y autoriza el acceso en la PC."
+        case MobileHostAPIError.rejected(409, _):
+            ideChat.problem = "Revisa la propuesta pendiente en la PC."
+        default:
+            ideChat.problem = "No se pudo actualizar el chat. Se volverá a intentar."
         }
     }
 
