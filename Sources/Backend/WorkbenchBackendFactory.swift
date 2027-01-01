@@ -32,6 +32,8 @@ public enum WorkbenchBackendFactory {
             return CodexRemoteBackend()
         case .grok:
             return GrokRemoteBackend()
+        case .ide(let idePairing):
+            return ISyCodeIDEBackend(pairing: idePairing)
         case .remote(let remotePairing):
             switch remotePairing.type {
             case .opencode, .openisy:
@@ -54,6 +56,8 @@ public enum WorkbenchBackendFactory {
                 throw FactoryError.missingConfiguration("Codex requires a typed Codex pairing.")
             case .grok:
                 throw FactoryError.missingConfiguration("Grok requires a typed Grok pairing.")
+            case .isycode:
+                throw FactoryError.missingConfiguration("El IDE se conecta con su código.")
             }
         }
     }
@@ -87,6 +91,10 @@ public enum WorkbenchBackendFactory {
         let backendType: RemoteBackendType
         switch scheme {
         case "iyscodemovil":
+            // The IDE's own link carries a one-time code, not a connection: see `IDELink`.
+            guard host.lowercased() != "ide" else {
+                throw FactoryError.invalidPairingLink("Ese código no es válido. Escribe /movil en la PC y escanéalo otra vez.")
+            }
             // iyscodemovil://pair?... -> OpenCode
             backendType = .opencode
         case "opencodenative":

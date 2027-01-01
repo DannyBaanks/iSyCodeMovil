@@ -738,6 +738,13 @@ struct PairingOfferSummary {
             notice = "El asistente se queda en este iPhone y usa las herramientas de tu computadora por Tailscale. Te pediremos Face ID para emparejar."
             return
         }
+        if let ide = IDELink.parse(link) {
+            kind = "ISyCode IDE"
+            hostLine = ide.server.host ?? ide.server.absoluteString
+            directory = ""
+            notice = "Conecta solo una computadora tuya: lo que escribas aquí se lo mandas a ella. El código sirve una vez y dura cinco minutos."
+            return
+        }
         if SandboxPairing.isPairingLink(link) {
             let sandbox = try SandboxPairing.parse(link)
             kind = "Sandbox en la computadora"
@@ -765,6 +772,11 @@ struct PairingOfferSummary {
             hostLine = "\(value.host):\(value.port)"
             directory = value.directory
             notice = "Grok se queda en la computadora. El iPhone entra por Tailscale. No reenvíes el enlace: incluye un token."
+        case .ide(let value):
+            kind = type.displayName
+            hostLine = value.server.host ?? ""
+            directory = ""
+            notice = ""
         case .remote(let value):
             kind = value.type.displayName
             hostLine = "\(value.scheme)://\(value.host):\(value.port)"
@@ -807,7 +819,7 @@ public struct PairingConfirmSheet: View {
                 } else if let summary {
                     offerRow("Tipo", summary.kind)
                     offerRow("Equipo", summary.hostLine)
-                    if ISyMCPPairingLink.parse(link) == nil {
+                    if ISyMCPPairingLink.parse(link) == nil, IDELink.parse(link) == nil {
                         offerRow("Carpeta", summary.directory.isEmpty ? "La carpeta donde corriste el comando" : summary.directory)
                     }
                     Text(summary.notice)

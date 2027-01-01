@@ -112,6 +112,18 @@ public struct UserPromptView: View {
             .padding(.vertical, OCSpacing.md)
             .background(OCColor.bgLayer2)
             .clipShape(RoundedRectangle(cornerRadius: OCRadius.r22, style: .continuous))
+            .opacity(event.isQueued ? 0.6 : 1)
+            .overlay(alignment: .bottomTrailing) {
+                if event.isQueued {
+                    Label("En espera", systemImage: "clock")
+                        .font(.caption2)
+                        .foregroundColor(OCColor.textFaint)
+                        .fixedSize()
+                        .offset(y: 17)
+                }
+            }
+            .padding(.bottom, event.isQueued ? 14 : 0)
+            .accessibilityHint(event.isQueued ? "El agente lo lee en su siguiente paso" : "")
             .contextMenu {
                 if let text = event.promptText, !text.isEmpty {
                     Button {
@@ -269,7 +281,7 @@ private enum InlineMarkdownCache {
 /// Draws an assistant message block by block (see `ChatMarkdownParser`): SwiftUI's `Text` keeps inline styling but
 /// drops paragraph and list structure, which glued lines together. Strong emphasis gets an explicit accent so literal
 /// `**markers**` never appear in the conversation.
-private struct MarkdownText: View, Equatable {
+struct MarkdownText: View, Equatable {
     let content: String
     let emphasisColor: Color
     let emphasisKey: String
@@ -391,7 +403,7 @@ private struct MarkdownCodeBlockView: View {
             Divider().overlay(OCColor.borderMuted)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                Text(code)
+                Text(CodeColors.paint(code, language: language))
                     .font(.system(size: 13, design: .monospaced))
                     .foregroundColor(OCColor.textPrimary)
                     .textSelection(.enabled)
@@ -488,6 +500,54 @@ private struct MarkdownTableView: View {
             OCRoundedRect(OCRadius.r12)
                 .stroke(OCColor.borderMuted, lineWidth: 0.75)
         )
+    }
+}
+
+/// Markdown outside the conversation: a pull request, a comment.
+struct ChatMarkdownPlain: View {
+    let text: String
+
+    var body: some View {
+        MarkdownText(content: text, emphasisColor: OCColor.textPrimary, emphasisKey: "plain")
+            .equatable()
+            .font(.subheadline)
+            .foregroundColor(OCColor.textPrimary)
+    }
+}
+
+/// The colors of a code block. What was already painted is kept, since a chat redraws while it grows.
+enum CodeColors {
+    private static let cache = NSCache<NSString, Box>()
+    private final class Box { let value: AttributedString; init(_ value: AttributedString) { self.value = value } }
+
+    static func paint(_ code: String, language: String) -> AttributedString {
+        guard CodeTokens.knows(language) else { return AttributedString(code) }
+        let key = (language + "\u{0}" + code) as NSString
+        if let known = cache.object(forKey: key) { return known.value }
+        var painted = AttributedString(code)
+        let tokens = CodeTokens.scan(code, language: language)
+        var at = painted.startIndex, offset = 0
+        for token in tokens {
+            let start = painted.unicodeScalars.index(at, offsetBy: token.range.lowerBound - offset)
+            let end = painted.unicodeScalars.index(start, offsetBy: token.range.count)
+            painted[start..<end].foregroundColor = color(token.kind)
+            (at, offset) = (end, token.range.upperBound)
+        }
+        cache.countLimit = 200
+        cache.setObject(Box(painted), forKey: key)
+        return painted
+    }
+
+    private static func color(_ kind: CodeTokens.Kind) -> Color {
+        switch kind {
+        case .comment: return OCColor.syntaxComment
+        case .string: return OCColor.syntaxString
+        case .keyword: return OCColor.syntaxKeyword
+        case .number: return OCColor.syntaxPrimitive
+        case .type: return OCColor.syntaxType
+        case .added: return OCColor.diffAddFg
+        case .removed: return OCColor.diffDeleteFg
+        }
     }
 }
 
@@ -706,8 +766,22 @@ public struct ToolCallCollapsedView: View {
         }
     }
 
-    private var toolTitle: String {
-        Self.displayTitle(for: event.toolName)
+    private var toolTitle: String { Self.title(of: event) }
+
+    /// The computer's own words for the tool, or the app's when it has none.
+    static func title(of event: TimelineEvent) -> String {
+        if let title = event.toolTitle, !title.isEmpty { return title }
+        return displayTitle(for: event.toolName)
+    }
+
+    /// "read", "edit", "run", "web" or "other", to sum up a run of steps.
+    static func kind(of rawName: String?) -> String {
+        let name = (rawName ?? "").lowercased()
+        if name.hasPrefix("browser") || name.contains("web") || name.contains("fetch") { return "web" }
+        if ["write", "edit", "patch"].contains(where: name.contains) { return "edit" }
+        if ["bash", "shell", "command", "exec", "test"].contains(where: name.contains) { return "run" }
+        if ["read", "glob", "grep", "search", "list", "ls"].contains(where: name.contains) { return "read" }
+        return "other"
     }
 
     static func displayTitle(for rawName: String?) -> String {
@@ -791,7 +865,9 @@ public struct ToolCallCollapsedView: View {
     }
 
     private var toolDetail: String? {
-        Self.displayDetail(for: event.toolArguments)
+        if let path = event.toolArguments?["path"], !path.isEmpty { return path }
+        if let summary = event.toolSummary, !summary.isEmpty { return summary.components(separatedBy: .newlines).first }
+        return Self.displayDetail(for: event.toolArguments)
     }
 
     static func iconName(for name: String?) -> String {
@@ -848,7 +924,7 @@ public struct ToolCallExpandedView: View {
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(OCColor.iconPrimary)
 
-                Text(ToolCallCollapsedView.displayTitle(for: event.toolName))
+                Text(ToolCallCollapsedView.title(of: event))
                     .font(OCTypography.toolLabel)
                     .foregroundColor(OCColor.textPrimary)
 
@@ -901,8 +977,24 @@ public struct ToolCallExpandedView: View {
                 .padding(.top, OCSpacing.sm)
             }
 
-            // Output
-            if let output = event.toolOutput, !output.isEmpty {
+            if let summary = event.toolSummary, !summary.isEmpty {
+                Text(summary)
+                    .font(OCTypography.codeSmall)
+                    .foregroundColor(OCColor.textSecondary)
+                    .textSelection(.enabled)
+                    .lineLimit(8)
+                    .padding(.horizontal, OCSpacing.base)
+                    .padding(.top, OCSpacing.sm)
+            }
+
+            if let diff = event.toolDiff {
+                UnifiedDiffView(diff: diff)
+                    .frame(height: min(320, CGFloat(diff.split(separator: "\n").count) * 19 + 14))
+                    .padding(.top, OCSpacing.xs)
+            }
+
+            // Output. An edit already said everything with its change.
+            if let output = event.toolOutput, !output.isEmpty, event.toolDiff == nil || event.toolState == .failed {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text("RESULTADO")
@@ -935,12 +1027,12 @@ public struct ToolCallExpandedView: View {
                     }
                     .frame(maxHeight: 260)
                 }
-            } else if event.toolState == .running {
+            } else if event.toolState == .running, event.toolDiff == nil {
                 HStack(spacing: 8) {
                     ProgressView()
                         .scaleEffect(0.8)
                         .progressViewStyle(CircularProgressViewStyle(tint: agentColor))
-                    Text("\(ToolCallCollapsedView.displayTitle(for: event.toolName)) en progreso…")
+                    Text("\(ToolCallCollapsedView.title(of: event))…")
                         .font(OCTypography.codeSmall)
                         .foregroundColor(OCColor.textSecondary)
                 }
@@ -1288,7 +1380,7 @@ public struct CodeBlockView: View {
             .frame(minHeight: 36)
 
             ScrollView(.horizontal, showsIndicators: true) {
-                Text(event.codeContent ?? "")
+                Text(CodeColors.paint(event.codeContent ?? "", language: event.codeLanguage ?? ""))
                     .font(OCTypography.code)
                     .foregroundColor(OCColor.textPrimary)
                     .textSelection(.enabled)
@@ -1312,7 +1404,43 @@ public struct ThinkingView: View {
         self.agentColor = agentColor
     }
 
+    @State private var isOpen = false
+
     public var body: some View {
+        if let text = event.assistantText, !text.isEmpty {
+            VStack(alignment: .leading, spacing: OCSpacing.xs) {
+                Button { isOpen.toggle() } label: {
+                    HStack(spacing: OCSpacing.base) {
+                        Image(systemName: "brain").font(.footnote.weight(.medium)).foregroundColor(OCColor.iconMuted).frame(width: 20)
+                        Text("Razonamiento").font(OCTypography.toolLabel).foregroundColor(OCColor.textSecondary)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundColor(OCColor.iconMuted)
+                            .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    }
+                    .padding(.horizontal, 2)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(isOpen ? "Ocultar" : "Leer lo que pensó")
+                if isOpen {
+                    Text(text)
+                        .font(.footnote)
+                        .foregroundColor(OCColor.textSecondary)
+                        .textSelection(.enabled)
+                        .padding(.leading, OCSpacing.md)
+                        .overlay(alignment: .leading) { Rectangle().fill(OCColor.borderMuted).frame(width: 2) }
+                        .padding(.leading, 11)
+                }
+            }
+        } else {
+            label
+        }
+    }
+
+    private var label: some View {
         HStack(spacing: OCSpacing.base) {
             Image(systemName: "text.bubble")
                 .foregroundColor(agentColor)
@@ -1449,11 +1577,19 @@ public struct PermissionView: View {
     }
 
     public var body: some View {
+        if let approval = event.ideApproval {
+            IDEApprovalView(approval: approval, onAllow: onAllow, onDeny: onDeny)
+        } else {
+            generalBody
+        }
+    }
+
+    private var generalBody: some View {
         let isCodex = event.permissionTool?.hasPrefix("Codex") == true
         let isGrok = event.permissionTool?.hasPrefix("Grok") == true
         let isLimitedRemote = isCodex || isGrok
         let formatted = HumanConfirmationFormatter.format(permission: event)
-        VStack(alignment: .leading, spacing: OCSpacing.lg) {
+        return VStack(alignment: .leading, spacing: OCSpacing.lg) {
             // Header
             HStack(spacing: OCSpacing.base) {
                 Image(systemName: "exclamationmark.shield")
@@ -1757,96 +1893,101 @@ public struct SystemMessageView: View {
 
 }
 
-// MARK: - Tool Steps Carousel
+// MARK: - Steps of a turn
 
-/// Groups consecutive tool calls into a compact horizontal step strip (inspired by iphone-use-app),
-/// with tap-to-inspect output below.
-public struct ToolStepsCarouselView: View {
+/// Tools that ran one after another, folded in one line that says what is being done now, or what was
+/// done. Opening it shows each step, and each step its detail.
+public struct ToolStepsView: View {
     let steps: [TimelineEvent]
     let agentColor: Color
-    @State private var selectedStepID: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isOpen = false
 
     public init(steps: [TimelineEvent], agentColor: Color) {
         self.steps = steps
         self.agentColor = agentColor
     }
 
-    public var body: some View {
-        VStack(alignment: .leading, spacing: OCSpacing.sm) {
-            HStack(spacing: OCSpacing.xs) {
-                Text("Pasos")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(OCColor.textSecondary)
-                Text("· \(steps.count)")
-                    .font(OCTypography.metaMono)
-                    .foregroundColor(OCColor.textFaint)
-            }
+    private var running: TimelineEvent? { steps.last { $0.toolState == .running } }
+    private var failures: Int { steps.filter { $0.toolState == .failed }.count }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: OCSpacing.sm) {
-                    ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
-                        stepCard(step, index: index + 1)
-                    }
-                }
-            }
-
-            if let selected = steps.first(where: { $0.id == selectedStepID }) {
-                ToolCallExpandedView(event: selected, agentColor: agentColor)
-            }
-        }
-        .padding(.vertical, OCSpacing.xs)
+    private var headline: String {
+        if let running { return ToolCallCollapsedView.title(of: running) }
+        return "\(steps.count) pasos"
     }
 
-    private func stepCard(_ step: TimelineEvent, index: Int) -> some View {
-        let isSelected = selectedStepID == step.id
-        let stateColor = step.toolState?.color ?? OCColor.textFaint
-        return Button {
-            withAnimation(.easeInOut(duration: 0.16)) {
-                selectedStepID = isSelected ? nil : step.id
-            }
-        } label: {
-            VStack(alignment: .leading, spacing: OCSpacing.xs) {
-                HStack(spacing: 6) {
-                    Text("\(index).")
-                        .font(OCTypography.metaMono)
-                        .foregroundColor(OCColor.textFaint)
-                    Image(systemName: ToolCallCollapsedView.iconName(for: step.toolName))
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(stateColor)
-                    Spacer(minLength: 4)
-                    Circle()
-                        .fill(stateColor)
-                        .frame(width: 6, height: 6)
-                }
-
-                Text(ToolCallCollapsedView.displayTitle(for: step.toolName))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(OCColor.textPrimary)
-                    .lineLimit(1)
-
-                if let detail = ToolCallCollapsedView.displayDetail(for: step.toolArguments) {
-                    Text(detail)
-                        .font(OCTypography.metaMono)
-                        .foregroundColor(OCColor.textSecondary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                } else {
-                    Text(step.toolState?.title ?? "Paso")
-                        .font(OCTypography.meta)
-                        .foregroundColor(stateColor)
-                }
-            }
-            .padding(OCSpacing.md)
-            .frame(width: 168, alignment: .leading)
-            .background(isSelected ? stateColor.opacity(0.10) : OCColor.bgBase)
-            .clipShape(OCRoundedRect(OCRadius.r12))
-            .overlay(
-                OCRoundedRect(OCRadius.r12)
-                    .stroke(isSelected ? stateColor.opacity(0.55) : OCColor.borderBase, lineWidth: 1)
-            )
-            .contentShape(Rectangle())
+    /// "Editó 2 archivos · corrió 3 comandos": the kinds of step in the order they first appear.
+    static func summary(_ steps: [TimelineEvent]) -> String {
+        var order: [String] = [], counts: [String: Int] = [:]
+        for step in steps {
+            let kind = ToolCallCollapsedView.kind(of: step.toolName)
+            if counts[kind] == nil { order.append(kind) }
+            counts[kind, default: 0] += 1
         }
-        .buttonStyle(.plain)
+        return order.prefix(3).map { kind in
+            let count = counts[kind] ?? 0
+            switch kind {
+            case "edit": return count == 1 ? "1 edición" : "\(count) ediciones"
+            case "read": return count == 1 ? "1 lectura" : "\(count) lecturas"
+            case "run": return count == 1 ? "1 comando" : "\(count) comandos"
+            case "web": return count == 1 ? "1 página" : "\(count) páginas"
+            default: return count == 1 ? "1 herramienta" : "\(count) herramientas"
+            }
+        }.joined(separator: " · ")
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                OCHaptics.selection()
+                OCMotion.perform(OCMotion.expoOut(), reduceMotion: reduceMotion) { isOpen.toggle() }
+            } label: {
+                HStack(spacing: OCSpacing.base) {
+                    Image(systemName: running == nil ? "checklist" : ToolCallCollapsedView.iconName(for: running?.toolName))
+                        .font(.footnote.weight(.medium))
+                        .foregroundColor(OCColor.iconMuted)
+                        .frame(width: 20)
+                    Text(headline)
+                        .font(OCTypography.toolLabel)
+                        .foregroundColor(OCColor.textPrimary)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    Text(running == nil ? Self.summary(steps) : "paso \(steps.count)")
+                        .font(.footnote)
+                        .foregroundColor(OCColor.textFaint)
+                        .lineLimit(1)
+                    Spacer(minLength: OCSpacing.xs)
+                    if running != nil {
+                        ProgressView().controlSize(.mini).tint(agentColor)
+                    } else if failures > 0 {
+                        Text(failures == 1 ? "1 falló" : "\(failures) fallaron")
+                            .font(.caption.weight(.medium))
+                            .foregroundColor(OCColor.danger)
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundColor(OCColor.iconMuted)
+                        .rotationEffect(.degrees(isOpen ? 90 : 0))
+                }
+                .padding(.horizontal, 2)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(isOpen ? "Ocultar los pasos" : "Ver los pasos")
+            .accessibilityIdentifier("chat-steps")
+
+            if isOpen {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(steps) { ToolCallView(event: $0, agentColor: agentColor) }
+                }
+                .padding(.leading, OCSpacing.md)
+                .overlay(alignment: .leading) { Rectangle().fill(OCColor.borderMuted).frame(width: 1) }
+                .padding(.leading, 11)
+                .transition(.opacity)
+            }
+        }
     }
 }
 

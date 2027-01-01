@@ -100,10 +100,10 @@ public struct AgentActivityDetailSheet: View {
                                     .foregroundColor(step.toolState?.color ?? OCColor.iconPrimary)
                                     .frame(width: 22)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(ToolCallCollapsedView.displayTitle(for: step.toolName))
+                                    Text(ToolCallCollapsedView.title(of: step))
                                         .font(.system(size: 14, weight: .semibold))
                                         .foregroundColor(OCColor.textPrimary)
-                                    if let detail = ToolCallCollapsedView.displayDetail(for: step.toolArguments) {
+                                    if let detail = step.toolSummary ?? ToolCallCollapsedView.displayDetail(for: step.toolArguments) {
                                         Text(detail)
                                             .font(OCTypography.metaMono)
                                             .foregroundColor(OCColor.textSecondary)

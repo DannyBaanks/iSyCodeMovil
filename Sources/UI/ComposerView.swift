@@ -63,7 +63,7 @@ private struct ConversationComposer: View {
             HStack(alignment: .bottom, spacing: OCSpacing.xs) {
                 ComposerOptionsButton(
                     coordinator: mediaCoordinator,
-                    agentMode: $sessionState.agentMode,
+                    agentMode: store.agentModeChoice,
                     flowMode: $sessionState.flowMode,
                     availableModes: availableModes,
                     modelName: sessionState.selectedModel?.name,
@@ -95,11 +95,11 @@ private struct ConversationComposer: View {
 
                 // Send/Stop button
                 SendStopButton(
-                    isProcessing: sessionState.isProcessing,
+                    isProcessing: showsStop,
                     canSend: canSend,
                     agentColor: sessionState.agentMode.color
                 ) {
-                    if sessionState.isProcessing {
+                    if showsStop {
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         NotificationCenter.default.post(name: .composerStop, object: nil)
                     } else {
@@ -186,7 +186,7 @@ private struct ConversationComposer: View {
     }
 
     private func handleSend() {
-        guard !sessionState.isProcessing, canSend else { return }
+        guard !showsStop, canSend else { return }
         let trimmed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !attachments.isEmpty else { return }
         OCHaptics.sent()
@@ -194,6 +194,11 @@ private struct ConversationComposer: View {
         draft.submittedText = outgoing
         isFocused = false
         NotificationCenter.default.post(name: .composerSend, object: outgoing)
+    }
+
+    /// While the agent works the button stops it, unless there is something written that it can still read.
+    private var showsStop: Bool {
+        sessionState.isProcessing && !(store.canSendWhileBusy && canSend)
     }
 
     /// Same list the agent picker uses: the remote server's agents, else every mode.
@@ -216,6 +221,7 @@ private struct ConversationComposer: View {
 
     private var composerPlaceholder: String {
         if store.backendMode == .native { return "Escribe a iSyCode…" }
+        if store.ide != nil { return sessionState.isProcessing ? "Agrega algo mientras trabaja…" : "Escribe a ISyCode…" }
         switch sessionState.selectedModel?.route {
         case "codex": return "Escribe a Codex…"
         case "grok": return "Escribe a Grok…"

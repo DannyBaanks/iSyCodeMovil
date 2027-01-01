@@ -60,6 +60,12 @@ public final class WorkbenchStore: ObservableObject {
     @Published public private(set) var lastRuntimeError: String?
     @Published public private(set) var isRefreshingSessions = false
     @Published public private(set) var activeSequenceScope: SequenceApprovalScope?
+    /// Conversations of the IDE that wait for an answer of the person.
+    @Published public private(set) var waitingSessionIDs: Set<String> = []
+    /// One of them, not on screen, that just asked: the chat shows a notice to go there.
+    @Published public var waitingNotice: Session?
+    /// Notices of this phone inside a conversation that the computer rewrites whole.
+    private var localNotices: [TimelineEvent] = []
     @Published public var hasCompletedOnboarding: Bool = UserDefaults.standard.bool(forKey: RuntimeIntentDefaults.onboardingCompletedKey) {
         didSet {
             UserDefaults.standard.set(hasCompletedOnboarding, forKey: RuntimeIntentDefaults.onboardingCompletedKey)
@@ -96,6 +102,11 @@ public final class WorkbenchStore: ObservableObject {
 
     /// Codex and Grok adapters deliberately do not implement rename/delete.
     public var supportsSessionManagement: Bool {
+        if let ide { return ide.sharesEverything }
+        return supportsSessionManagementElsewhere
+    }
+
+    private var supportsSessionManagementElsewhere: Bool {
         backendMode != .remote || (activeRemoteBackendType != .codex && activeRemoteBackendType != .grok)
     }
     
@@ -105,6 +116,7 @@ public final class WorkbenchStore: ObservableObject {
     private var pairingStore = PairingStore()
     private var codexPairingStore = CodexPairingStore()
     private var grokPairingStore = GrokPairingStore()
+    private var idePairingStore = IDEPairingStore()
     private var sandboxPairingStore = SandboxPairingStore()
     private var sandboxClient: SandboxHostClient?
     private var activeRemotePairing: BackendPairing?
@@ -169,6 +181,14 @@ public final class WorkbenchStore: ObservableObject {
             await connectSandboxHost(rawPairingLink)
             return
         }
+        if let link = IDELink.parse(rawPairingLink) {
+            do {
+                try await pairIDE(server: link.server, code: link.code)
+            } catch {
+                connectionStatus = "error: \(error.localizedDescription)"
+            }
+            return
+        }
         do {
             let (backendType, pairing) = try WorkbenchBackendFactory.parsePairingURL(rawPairingLink)
             await connectRemote(pairing: pairing, backendType: backendType)
@@ -185,6 +205,10 @@ public final class WorkbenchStore: ObservableObject {
         backendType: RemoteBackendType,
         preservingSessionID: String? = nil
     ) async {
+        if case .ide(let value) = pairing {
+            await connectIDE(value, preservingSessionID: preservingSessionID)
+            return
+        }
         guard !isConnecting else { return }
         backendEventTask?.cancel()
         backendEventTask = nil
@@ -224,6 +248,8 @@ public final class WorkbenchStore: ObservableObject {
                 host = value.host
                 port = value.port
                 directory = value.directory
+            case .ide:
+                return
             }
 
             let project = Project(
@@ -259,6 +285,7 @@ public final class WorkbenchStore: ObservableObject {
             lastRuntimeError = nil
             hasCompletedOnboarding = true
             UserDefaults.standard.set("remote", forKey: RuntimeIntentDefaults.lastRuntimeModeKey)
+            UserDefaults.standard.set(backendType.rawValue, forKey: Self.lastComputerKey)
             addSystemEvent("\(backendType.displayName) conectado")
 
             switch pairing {
@@ -277,7 +304,7 @@ public final class WorkbenchStore: ObservableObject {
                     password: value.password,
                     directory: value.directory
                 ))
-            case .remote:
+            case .remote, .ide:
                 break
             }
 
@@ -306,6 +333,10 @@ public final class WorkbenchStore: ObservableObject {
         connectionStatus = ""
         isConnecting = false
         connectionHealth = .disconnected
+        waitingSessionIDs = []
+        waitingNotice = nil
+        localNotices = []
+        sessionState.pendingPermission = nil
         projects = []
         sessions = []
         availableModels = []
@@ -517,6 +548,16 @@ public final class WorkbenchStore: ObservableObject {
     }
     
     public func reconnectStoredPairing() async {
+        if let ide, activeRemoteBackendType == .isycode {
+            await reconnectIDE(ide)
+            return
+        }
+        if activeRemotePairing == nil,
+           UserDefaults.standard.string(forKey: Self.lastComputerKey) == RemoteBackendType.isycode.rawValue,
+           let stored = try? await idePairingStore.load() {
+            await connectIDE(stored)
+            return
+        }
         if let pairing = activeRemotePairing, let backendType = activeRemoteBackendType {
             await connectRemote(pairing: pairing, backendType: backendType, preservingSessionID: currentSessionID)
             return
@@ -538,12 +579,21 @@ public final class WorkbenchStore: ObservableObject {
                 directory: stored.directory
             )
             await connectRemote(pairing: .openCode(pairing), backendType: .opencode)
+            return
+        }
+        if let stored = try? await idePairingStore.load() {
+            await connectIDE(stored)
         }
     }
 
     /// Re-establish the remote stream after iOS has suspended the app, then
     /// reload the selected thread so messages produced while away are restored.
     public func resumeRemoteSessionAfterBackground() async {
+        if let ide {
+            // Its conversation stays on screen: only the requests that died are made again.
+            ide.wake()
+            return
+        }
         guard backendMode == .remote,
               let pairing = activeRemotePairing,
               let backendType = activeRemoteBackendType else { return }
@@ -579,6 +629,7 @@ public final class WorkbenchStore: ObservableObject {
     /// "Tus computadoras" list. Tokens and passwords stay in the Keychain; only where it is comes out.
     public func storedComputerLinks() async -> [StoredComputerLink] {
         var links: [StoredComputerLink] = []
+        if let value = try? await idePairingStore.load() { links.append(Self.link(value)) }
         if let value = try? await pairingStore.load() {
             links.append(StoredComputerLink(kind: .opencode, host: value.host, port: value.port, directory: value.directory))
         }
@@ -603,12 +654,16 @@ public final class WorkbenchStore: ObservableObject {
             return StoredComputerLink(kind: type, host: value.host, port: value.port, directory: value.directory)
         case .remote(let value):
             return StoredComputerLink(kind: type, host: value.host, port: value.port, directory: value.directory)
+        case .ide(let value):
+            return Self.link(value)
         }
     }
 
     /// Makes a remembered computer the one that answers, without pasting its link again.
     public func connectStoredComputer(_ kind: RemoteBackendType) async {
         switch kind {
+        case .isycode:
+            if let stored = try? await idePairingStore.load() { await connectIDE(stored) }
         case .codex:
             if let codex = try? await codexPairingStore.load() {
                 await connectRemote(pairing: .codex(codex), backendType: .codex)
@@ -637,6 +692,12 @@ public final class WorkbenchStore: ObservableObject {
             await disconnect()
         }
         switch kind {
+        case .isycode:
+            if let stored = try? await idePairingStore.load() {
+                // The computer forgets this phone too, if it can be reached now.
+                Task { try? await IDEClient(server: stored.server, token: stored.token).unpair() }
+            }
+            try? await idePairingStore.clear()
         case .codex: try? await codexPairingStore.clear()
         case .grok: try? await grokPairingStore.clear()
         default: try? await pairingStore.clear()
@@ -647,7 +708,8 @@ public final class WorkbenchStore: ObservableObject {
         let hasOpenCodePairing = await pairingStore.hasStoredPairing()
         let hasCodexPairing = await codexPairingStore.hasStoredPairing()
         let hasGrokPairing = await grokPairingStore.hasStoredPairing()
-        return hasOpenCodePairing || hasCodexPairing || hasGrokPairing
+        if hasOpenCodePairing || hasCodexPairing || hasGrokPairing { return true }
+        return ((try? await idePairingStore.load()) ?? nil) != nil
     }
     
     public func selectProject(_ project: Project) async {
@@ -676,6 +738,12 @@ public final class WorkbenchStore: ObservableObject {
     
     public func selectSession(_ session: Session) async {
         guard backendMode != .unconfigured else { return }
+        localNotices = []
+        if waitingNotice?.id == session.id { waitingNotice = nil }
+        if ide != nil, let folder = projects.first(where: { $0.id == session.projectId }) {
+            sessionState.currentProject = folder
+            currentProjectID = folder.id
+        }
         sessionState.currentSession = session
         currentSessionID = session.id
         lastSessionTitle = session.title
@@ -743,6 +811,11 @@ public final class WorkbenchStore: ObservableObject {
             }
             try await backend.selectSession(session.id)
             guard currentSessionID == session.id else { return nil }
+            if let ide {
+                localNotices = []
+                // The model on screen is the one that the new conversation uses.
+                if let model = sessionState.selectedModel { ide.choose(model) }
+            }
             return session
         } catch {
             addErrorEvent("No pude crear la conversación: \(error.localizedDescription)")
@@ -773,6 +846,10 @@ public final class WorkbenchStore: ObservableObject {
             if sessionState.currentSession?.id == session.id {
                 sessionState.currentSession = sessions.first
                 currentSessionID = sessions.first?.id
+                if ide != nil {
+                    sessionState.clearTimeline()
+                    if let next = sessions.first { await selectSession(next) }
+                }
             }
         } catch {
             addErrorEvent("Failed to delete session: \(error.localizedDescription)")
@@ -784,7 +861,7 @@ public final class WorkbenchStore: ObservableObject {
         guard let session = sessionState.currentSession, currentSessionID == session.id else { return }
         let owner = sessionState.attachments(for: .init(session))
         let attachments = owner.wrappedValue
-        guard (!trimmed.isEmpty || !attachments.isEmpty), !sessionState.isProcessing else { return }
+        guard !trimmed.isEmpty || !attachments.isEmpty, !sessionState.isProcessing || canSendWhileBusy else { return }
 
         if attachments.contains(where: {
             if case .preparing = $0.state { return true }
@@ -796,7 +873,11 @@ public final class WorkbenchStore: ObservableObject {
         }
 
         guard let backend = currentBackend else {
-            addErrorEvent("No backend available")
+            addErrorEvent("No hay conexión con el motor. Reconecta y vuelve a enviarlo.")
+            return
+        }
+        if let ide = backend as? ISyCodeIDEBackend {
+            sendToIDE(ide, trimmed, in: session, attachments: attachments, owner: owner)
             return
         }
 
@@ -879,6 +960,16 @@ public final class WorkbenchStore: ObservableObject {
     public func cancelCurrentRun() {
         guard sessionState.isProcessing else { return }
         
+        if let ide {
+            Task { [weak self] in
+                do {
+                    try await ide.abort()
+                } catch {
+                    self?.addErrorEvent("No pude detenerlo: \(error.localizedDescription)")
+                }
+            }
+            return
+        }
         if backendMode == .remote {
             isProcessingRemote = false
             let sessionID = currentSessionID
@@ -949,6 +1040,7 @@ public final class WorkbenchStore: ObservableObject {
         isRefreshingSessions = true
         defer { isRefreshingSessions = false }
         do {
+            try await ide?.refresh()
             let refreshedProjects = try await backend.listProjects()
             if !refreshedProjects.isEmpty {
                 projects = refreshedProjects
@@ -980,6 +1072,10 @@ public final class WorkbenchStore: ObservableObject {
 
     public func setModel(_ model: ModelInfo) {
         sessionState.selectedModel = model
+        if let ide {
+            ide.choose(model)   // for the next message of this conversation; the phone's own model stays as it was
+            return
+        }
         let modelIdentifier = model.apiModelId ?? model.name
         configuredModelName = modelIdentifier
         addSystemEvent("Modelo: \(model.name)")
@@ -1023,6 +1119,10 @@ public final class WorkbenchStore: ObservableObject {
     }
 
     public func setAgentMode(_ mode: AgentMode) {
+        if ide != nil {
+            pickAgentMode(mode)
+            return
+        }
         sessionState.agentMode = mode
         addSystemEvent("Modo: \(mode.displayName)")
     }
@@ -1094,6 +1194,18 @@ public final class WorkbenchStore: ObservableObject {
     
     public func loadModelsAndAgents() async {
         guard let backend = currentBackend else { return }
+        if let ide = backend as? ISyCodeIDEBackend {
+            availableAgents = ide.sharesEverything ? [AgentMode.build.rawValue, AgentMode.plan.rawValue] : []
+            availableCommands = []
+            do {
+                let found = try await ide.models()
+                availableModels = found.all
+                if sessionState.selectedModel?.route != ISyCodeIDEBackend.route { sessionState.selectedModel = found.current }
+            } catch {
+                addErrorEvent("No pude leer los modelos de la PC: \(error.localizedDescription)")
+            }
+            return
+        }
         do {
             let providers = try await backend.availableProviders()
             var models: [ModelInfo] = []
@@ -1270,7 +1382,58 @@ public final class WorkbenchStore: ObservableObject {
                 if onScreen { sessionState.isProcessing = false }
             }
             
+        case .timeline(let sessionID, let events):
+            guard sessionID == currentSessionID else { break }
+            let open = Set(sessionState.timelineEvents.filter(\.isExpanded).map(\.id))
+            sessionState.timelineEvents = events.map { event in
+                guard open.contains(event.id) else { return event }
+                var event = event
+                event.isExpanded = true
+                return event
+            } + localNotices
+
+        case .approvalAsked(let approval, let sessionID):
+            guard sessionID == currentSessionID else { break }
+            var event = TimelineEvent.permission(requestId: approval.id, tool: approval.tool, command: approval.detail,
+                                                 explanation: approval.title, scope: "ISyCode IDE", agentMode: sessionState.agentMode)
+            event.ideApproval = approval
+            sessionState.pendingPermission = event
+            OCHaptics.attention()
+
+        case .permissionGone(let requestID):
+            guard let pending = sessionState.pendingPermission else { break }
+            if requestID == nil || pending.permissionRequestId == requestID { sessionState.pendingPermission = nil }
+
+        case .sessionNeedsYou(let sessionID, _):
+            if sessionID != currentSessionID { waitingNotice = sessions.first { $0.id == sessionID } }
+
+        case .sessionBecame(let old, let new):
+            runningSessionIDs.remove(old)
+            runningSessionIDs.insert(new)
+            sessions.removeAll { $0.id == old }
+            if currentSessionID == old, let session = sessionState.currentSession {
+                let named = Session(id: new, projectId: session.projectId, title: session.title, timestamp: Date(), isRunning: true)
+                currentSessionID = new
+                sessionState.currentSession = named
+                if !sessions.contains(where: { $0.id == new }) { sessions.insert(named, at: 0) }
+                UserDefaults.standard.set(new, forKey: RuntimeIntentDefaults.lastSessionIDKey)
+            }
+
+        case .turnEnded(let sessionID):
+            if sessionID == currentSessionID { OCHaptics.done() }
+
+        case .linkHealth(let health, let reason):
+            connectionHealth = health
+            connectionStatus = health == .connected ? (ide?.connectionStatus ?? "") : (reason ?? "")
+            if health == .connected { lastVerifiedAt = Date() }
+
         case .sessionsChanged:
+            if let home = ide?.home {
+                runningSessionIDs = Set(home.chats.filter { $0.status != "idle" }.map(\.id))
+                waitingSessionIDs = Set(home.chats.filter { $0.status == "waiting" }.map(\.id))
+                if let notice = waitingNotice, !waitingSessionIDs.contains(notice.id) { waitingNotice = nil }
+                projects = (try? await ide?.listProjects()) ?? projects
+            }
             if let projectID = currentProjectID, let backend = currentBackend {
                 sessions = (try? await backend.listSessions(projectID: projectID)) ?? []
                 if let currentID = currentSessionID,
@@ -1439,12 +1602,15 @@ public final class WorkbenchStore: ObservableObject {
     }
     
     private func addSystemEvent(_ text: String) {
+        if ide != nil { return }   // the computer tells what happens; the phone adds only what failed here
         let event = TimelineEvent.system(text)
         sessionState.addEvent(event)
     }
     
     private func addErrorEvent(_ text: String) {
-        sessionState.addEvent(TimelineEvent.system("Error: \(text)"))
+        let event = TimelineEvent.system("Error: \(text)")
+        if ide != nil { localNotices.append(event) }
+        sessionState.addEvent(event)
     }
     
     private func addSuccessEvent(_ text: String) {
@@ -2030,6 +2196,199 @@ extension WorkbenchStore {
             } else {
                 await restorePersistedExperience()
             }
+        }
+    }
+}
+
+// MARK: - ISyCode IDE
+
+extension WorkbenchStore {
+    static let lastComputerKey = "iyscode.lastComputer"
+    /// Address of the last IDE, so that pairing again only asks for the code.
+    static let ideAddressKey = "iyscode.ideAddress"
+
+    /// The IDE that answers in the chat, when it is one.
+    public var ide: ISyCodeIDEBackend? { currentBackend as? ISyCodeIDEBackend }
+
+    /// On the IDE a message written while the agent works is not lost: it reads it at its next step.
+    public var canSendWhileBusy: Bool { ide != nil }
+
+    public static var knownIDEAddress: URL? {
+        UserDefaults.standard.string(forKey: ideAddressKey).flatMap(IDELink.address)
+    }
+
+    fileprivate static func link(_ pairing: IDEPairing) -> StoredComputerLink {
+        StoredComputerLink(kind: .isycode, host: pairing.server.host ?? "", port: pairing.server.port ?? 443, directory: "", name: pairing.computer)
+    }
+
+    /// The code of `/movil` for a key of this iPhone. It throws in the words that the person reads.
+    public func pairIDE(server: URL, code: String) async throws {
+        let before = try? await idePairingStore.load()
+        #if canImport(UIKit)
+        let name = UIDevice.current.name
+        #else
+        let name = "iPhone"
+        #endif
+        let pairing = try await IDEClient.pair(server: server, code: code, deviceName: name)
+        do {
+            try await idePairingStore.save(pairing)
+        } catch {
+            Task { try? await IDEClient(server: pairing.server, token: pairing.token).unpair() }
+            throw IDEError.said(500, "Tu iPhone no pudo guardar la clave en el llavero. Desbloquéalo y escribe /movil otra vez.")
+        }
+        if let before, before.server.host == pairing.server.host {
+            // This phone keeps one key per computer: the previous one stops working there.
+            Task { try? await IDEClient(server: before.server, token: before.token).unpair() }
+        }
+        await connectIDE(pairing)
+    }
+
+    fileprivate func connectIDE(_ pairing: IDEPairing, preservingSessionID: String? = nil) async {
+        guard !isConnecting else { return }
+        isConnecting = true
+        connectionHealth = .connecting
+        connectionStatus = "Conectando…"
+        backendEventTask?.cancel()
+        backendEventTask = nil
+        discardPendingDeltas()
+        await currentBackend?.stopEventStream()
+        await currentBackend?.disconnect()
+
+        let backend = ISyCodeIDEBackend(pairing: pairing)
+        currentBackend = backend
+        backendMode = .remote
+        gusDualSmolActive = false
+        sandboxLink = nil
+        activeRemotePairing = .ide(pairing)
+        activeRemoteBackendType = .isycode
+        localNotices = []
+        sessionState.pendingPermission = nil
+        sessionState.clearTimeline()
+        sessionState.activeSurface = .chat
+        UserDefaults.standard.set("remote", forKey: RuntimeIntentDefaults.lastRuntimeModeKey)
+        UserDefaults.standard.set(RemoteBackendType.isycode.rawValue, forKey: Self.lastComputerKey)
+        UserDefaults.standard.set(pairing.server.absoluteString, forKey: Self.ideAddressKey)
+        hasCompletedOnboarding = true
+        await subscribeToBackendEvents(backend)
+        await openIDE(backend, preferring: preservingSessionID)
+        isConnecting = false
+        if connectionHealth == .connected { await loadModelsAndAgents() }
+    }
+
+    fileprivate func openIDE(_ backend: ISyCodeIDEBackend, preferring wanted: String?) async {
+        do {
+            try await backend.refresh()
+            projects = try await backend.listProjects()
+            sessions = try await backend.listSessions(projectID: "")
+            let home = backend.home
+            runningSessionIDs = Set((home?.chats ?? []).filter { $0.status != "idle" }.map(\.id))
+            waitingSessionIDs = Set((home?.chats ?? []).filter { $0.status == "waiting" }.map(\.id))
+            let folder = home?.folders.first(where: \.current) ?? home?.folders.first
+            let last = wanted ?? UserDefaults.standard.string(forKey: RuntimeIntentDefaults.lastSessionIDKey)
+            sessionState.currentProject = projects.first { $0.id == folder?.id } ?? projects.first
+            currentProjectID = sessionState.currentProject?.id
+            connectionHealth = .connected
+            connectionStatus = backend.connectionStatus
+            lastVerifiedAt = Date()
+            lastRuntimeError = nil
+            if let session = sessions.first(where: { $0.id == last }) ?? sessions.first(where: { $0.projectId == folder?.id }) ?? sessions.first {
+                await selectSession(session)
+            } else {
+                sessionState.currentSession = nil
+                currentSessionID = nil
+            }
+            try await backend.startEventStream()
+        } catch {
+            connectionHealth = .disconnected
+            connectionStatus = error.localizedDescription
+            lastRuntimeError = nil
+        }
+    }
+
+    fileprivate func reconnectIDE(_ backend: ISyCodeIDEBackend) async {
+        guard !isConnecting else { return }
+        isConnecting = true
+        defer { isConnecting = false }
+        guard sessionState.currentSession != nil, backend.home != nil else {
+            await openIDE(backend, preferring: currentSessionID)
+            if connectionHealth == .connected { await loadModelsAndAgents() }
+            return
+        }
+        do {
+            try await backend.refresh()
+            connectionHealth = .connected
+            connectionStatus = backend.connectionStatus
+            try await backend.startEventStream()
+            backend.wake()
+        } catch {
+            connectionHealth = .disconnected
+            connectionStatus = error.localizedDescription
+        }
+    }
+
+    fileprivate func sendToIDE(_ ide: ISyCodeIDEBackend, _ text: String, in session: Session, attachments: [Attachment],
+                               owner: Binding<[Attachment]>) {
+        if attachments.contains(where: { $0.extractedText == nil && $0.type != .context }) {
+            addErrorEvent("Las fotos y archivos de este iPhone todavía no viajan al IDE. Quítalos o pega su texto.")
+            return
+        }
+        let pieces = attachments.compactMap { item in item.extractedText.map { "[Archivo adjunto: \(item.name)]\n\($0)" } }
+        let message = ([text] + pieces).filter { !$0.isEmpty }.joined(separator: "\n\n")
+        localNotices = []
+        sessionState.isProcessing = true
+        runningSessionIDs.insert(session.id)
+        sessionState.draft(for: session).receivedPrompt(text)
+        Task { [weak self] in
+            do {
+                try await ide.send(message, to: session.id)
+                let sent = Set(attachments.map(\.id))
+                owner.wrappedValue.removeAll { sent.contains($0.id) }
+            } catch {
+                guard let self else { return }
+                if !ide.isBusy {
+                    self.runningSessionIDs.remove(session.id)
+                    if self.currentSessionID == session.id { self.sessionState.isProcessing = false }
+                }
+                let draft = self.sessionState.draft(for: session)
+                draft.text = draft.text.isEmpty ? text : text + "\n\n" + draft.text   // nothing that was written is lost
+                if self.currentSessionID == session.id { self.addErrorEvent("No se envió: \(error.localizedDescription)") }
+            }
+        }
+    }
+
+    /// The switch of the composer. On the IDE the mode belongs to the folder, so it changes there.
+    public func pickAgentMode(_ mode: AgentMode) {
+        guard let ide else {
+            sessionState.agentMode = mode
+            return
+        }
+        let before = sessionState.agentMode
+        sessionState.agentMode = mode
+        Task { [weak self] in
+            do {
+                try await ide.setMode(mode)
+            } catch {
+                self?.sessionState.agentMode = before
+                self?.addErrorEvent(error.localizedDescription)
+            }
+        }
+    }
+
+    public var agentModeChoice: Binding<AgentMode> {
+        Binding(get: { self.sessionState.agentMode }, set: { self.pickAgentMode($0) })
+    }
+
+    /// Folder of the IDE where the next new conversation starts.
+    public func startIn(_ folder: Project) {
+        sessionState.currentProject = folder
+        currentProjectID = folder.id
+    }
+
+    public func loadOlderIDETurns() async {
+        do {
+            try await ide?.loadOlder()
+        } catch {
+            addErrorEvent("No pude traer lo anterior: \(error.localizedDescription)")
         }
     }
 }

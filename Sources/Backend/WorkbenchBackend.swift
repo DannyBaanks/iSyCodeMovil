@@ -12,6 +12,7 @@ public enum BackendPairing: Sendable {
     case codex(CodexPairing)
     case grok(GrokPairing)
     case remote(RemotePairing)
+    case ide(IDEPairing)
 }
 
 public struct WorkbenchFileNode: Sendable, Identifiable, Hashable {
@@ -82,6 +83,17 @@ public enum WorkbenchEvent: Sendable {
     /// Sent for every conversation, not only the one on screen, so the store knows which
     /// ones are busy while the person moves between them.
     case sessionRunState(sessionID: String, state: ConversationRunState)
+    /// The whole conversation as the computer has it now. It replaces what was on screen.
+    case timeline(sessionID: String, events: [TimelineEvent])
+    case approvalAsked(IDEApproval, sessionID: String)
+    /// A question that was answered elsewhere, or whose turn ended. Nil: whichever was on screen.
+    case permissionGone(requestID: String?)
+    /// A conversation that is not on screen waits for an answer.
+    case sessionNeedsYou(sessionID: String, title: String)
+    /// A conversation that only existed here got its identifier on the computer.
+    case sessionBecame(old: String, new: String)
+    case turnEnded(sessionID: String)
+    case linkHealth(ConnectionHealth, String?)
 }
 
 public enum ConversationRunState: String, Sendable, Equatable {

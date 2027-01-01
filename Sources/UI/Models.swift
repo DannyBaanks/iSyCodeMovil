@@ -67,6 +67,13 @@ public struct TimelineEvent: Identifiable, Sendable {
     public var toolDuration: TimeInterval?
     public var toolOutput: String?
     public var isExpanded: Bool = false
+    /// Said by the computer in plain words; without them the app words the tool by its name.
+    public var toolTitle: String?
+    public var toolSummary: String?
+    /// The change of an edit, as a unified diff.
+    public var toolDiff: String?
+    /// A message that waits for the agent to read it.
+    public var isQueued: Bool = false
 
     // Diff
     public var diffFiles: [DiffFile]?
@@ -82,6 +89,8 @@ public struct TimelineEvent: Identifiable, Sendable {
     public var permissionCommand: String?
     public var permissionExplanation: String?
     public var permissionScope: String?
+    /// Set when the question comes from ISyCode IDE, with its change to review.
+    public var ideApproval: IDEApproval?
 
     // Question
     public var questionText: String?

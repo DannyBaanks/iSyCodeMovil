@@ -7,12 +7,15 @@ public struct StoredComputerLink: Equatable, Sendable, Identifiable {
     public let host: String
     public let port: Int
     public let directory: String
+    /// How the computer calls itself, when it said so.
+    public let name: String?
 
-    public init(kind: RemoteBackendType, host: String, port: Int, directory: String) {
+    public init(kind: RemoteBackendType, host: String, port: Int, directory: String, name: String? = nil) {
         self.kind = kind
         self.host = host
         self.port = port
         self.directory = directory
+        self.name = name
     }
 
     public var id: String { "\(kind.rawValue):\(host):\(port)" }
@@ -30,6 +33,8 @@ public struct StoredComputerLink: Equatable, Sendable, Identifiable {
 public enum ComputerLinkKind: Equatable, Sendable {
     /// `iyscodemovil://isymcp?server=…&code=…`, printed by `isymcp phone pair`.
     case isymcp(server: String, code: String)
+    /// `iyscodemovil://ide?server=…&code=…`, what the IDE shows with `/movil`.
+    case ide(IDELink)
     /// `isysandbox://…`: the agent stays on the iPhone and its tools run in a sandbox on the computer.
     case sandbox
     /// `iyscodemovil://pair?…`, `codex://pair?…`, `grok://pair?…`: an agent that runs on the computer.
@@ -38,6 +43,7 @@ public enum ComputerLinkKind: Equatable, Sendable {
     public var displayName: String {
         switch self {
         case .isymcp: return "ISyMCP en tu computadora"
+        case .ide: return "ISyCode IDE en tu computadora"
         case .sandbox: return "Carpeta de tu computadora"
         case .agent(let type): return "\(type.displayName) en tu computadora"
         }
@@ -47,6 +53,7 @@ public enum ComputerLinkKind: Equatable, Sendable {
     public static func detect(_ raw: String) -> ComputerLinkKind? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
+        if let link = IDELink.parse(text) { return .ide(link) }
         if let pairing = ISyMCPPairingLink.parse(text) {
             return .isymcp(server: pairing.server, code: pairing.code)
         }

@@ -22,13 +22,13 @@ public struct ActiveSessionView: View {
 
     private var activeComputerLabel: String? {
         guard let link = store.activeComputerLink else { return nil }
-        return ComputerNames.display(id: link.id, reported: nil, fallback: link.kind.displayName)
+        return ComputerNames.display(id: link.id, reported: link.name, fallback: link.kind.displayName)
     }
 
     /// The computer that answers in this chat, shown under the model like "● Laptop de Daniel".
     private var activeComputerName: String? {
         guard let link = store.activeComputerLink, store.connectionHealth == .connected else { return nil }
-        return ComputerNames.display(id: link.id, reported: nil, fallback: "\(link.kind.displayName) en \(link.host)")
+        return ComputerNames.display(id: link.id, reported: link.name, fallback: "\(link.kind.displayName) en \(link.host)")
     }
 
     private var sessionStatusLabel: String {
@@ -55,6 +55,7 @@ public struct ActiveSessionView: View {
     }
 
     private var availableSurfaces: [WorkSurface] {
+        if let ide = store.ide { return ide.sharesEverything ? [.chat, .review, .files] : [.chat] }
         if isGrokRemote { return [.chat] }
         if isCodexRemote { return [.chat, .files] }
         return WorkSurface.allCases
@@ -74,7 +75,7 @@ public struct ActiveSessionView: View {
                 FilesSurfaceView()
             }
         case .review:
-            ReviewSurfaceView()
+            if store.ide != nil { IDEGitView() } else { ReviewSurfaceView() }
         case .terminal:
             TerminalSurfaceView()
         }
@@ -89,6 +90,7 @@ public struct ActiveSessionView: View {
                     ConnectionLostBanner(
                         computerName: activeComputerLabel,
                         isReconnecting: store.isConnecting,
+                        reason: store.ide == nil ? nil : store.connectionStatus,
                         onReconnect: { Task { await store.reconnect() } }
                     )
                 }
@@ -97,6 +99,12 @@ public struct ActiveSessionView: View {
                 reduceMotion ? nil : OCMotion.softOut(),
                 value: store.backendMode == .remote && store.connectionHealth == .disconnected
             )
+            if let waiting = store.waitingNotice {
+                IDEWaitingBanner(title: waiting.title, open: {
+                    sessionState.activeSurface = .chat
+                    Task { await store.selectSession(waiting) }
+                }, dismiss: { store.waitingNotice = nil })
+            }
             if let link = store.sandboxLink {
                 SandboxStatusBar(link: link) { showSandboxPanel = true }
             }
@@ -112,7 +120,7 @@ public struct ActiveSessionView: View {
 
             if sessionState.activeSurface == .files || sessionState.activeSurface == .review {
                 let reviewSurfaces = availableSurfaces.filter { $0 == .files || $0 == .review }
-                if reviewSurfaces.count > 1 {
+                if store.ide == nil, reviewSurfaces.count > 1 {
                     WorkSurfaceSwitcher(selectedSurface: $sessionState.activeSurface, surfaces: reviewSurfaces)
                         .padding(.horizontal, OCSpacing.contentMargin)
                         .padding(.top, OCSpacing.sm)
@@ -225,7 +233,7 @@ public struct ActiveSessionView: View {
                         .accessibilityLabel("Actualizar archivos")
                     }
                     
-                    if sessionState.activeSurface == .review {
+                    if sessionState.activeSurface == .review, store.ide == nil {
                         Button { Task { await store.loadDiff(sessionID: sessionState.currentSession?.id ?? "") } } label: {
                             Image(systemName: "arrow.clockwise")
                                 .font(.system(size: 17))
@@ -248,14 +256,18 @@ public struct ActiveSessionView: View {
                                     Button {
                                         sessionState.activeSurface = surface
                                     } label: {
+                                        let title = surface == .review && store.ide != nil ? "Git" : surface.title
                                         if sessionState.activeSurface == surface {
-                                            Label(surface.title, systemImage: "checkmark")
+                                            Label(title, systemImage: "checkmark")
                                         } else {
-                                            Label(surface.title, systemImage: surface.icon)
+                                            Label(title, systemImage: surface.icon)
                                         }
                                     }
                                 }
                             }
+                        }
+                        if store.ide != nil, let folder = sessionState.currentProject {
+                            Section("Carpeta") { Text(folder.path) }
                         }
                         Button(role: .destructive) {
                             showDisconnectConfirm = true
@@ -276,7 +288,7 @@ public struct ActiveSessionView: View {
         .toolbarBackground(OCColor.bgDeep, for: .navigationBar)
         .toolbarColorScheme(nil, for: .navigationBar)
         .sheet(isPresented: $sessionState.showAgentPicker) {
-            AgentPickerSheet(selectedMode: $sessionState.agentMode, availableModes: availableModesForPicker)
+            AgentPickerSheet(selectedMode: store.agentModeChoice, availableModes: availableModesForPicker)
         }
         .sheet(isPresented: $sessionState.showModelPicker) {
             ModelPickerSheet(selectedModel: Binding(
@@ -322,7 +334,7 @@ public struct ActiveSessionView: View {
         .onChange(of: sessionState.activeSurface) { newSurface in
             if newSurface == .files && !isCodexRemote && !isGrokRemote {
                 Task { await store.loadFiles() }
-            } else if newSurface == .review, let sessionID = sessionState.currentSession?.id, !isGrokRemote {
+            } else if newSurface == .review, let sessionID = sessionState.currentSession?.id, !isGrokRemote, store.ide == nil {
                 Task { await store.loadDiff(sessionID: sessionID) }
             }
         }
@@ -345,7 +357,8 @@ public struct ActiveSessionView: View {
             }
             Button("Cancelar", role: .cancel) {}
         } message: {
-            Text("Se termina la sesión y se vuelve a la pantalla de conexión.")
+            Text(store.ide == nil ? "Se termina la sesión y se vuelve a la pantalla de conexión."
+                : "Tu PC sigue trabajando. Este iPhone queda guardado: vuelve a entrar desde Tus computadoras, sin código.")
         }
     }
     
@@ -458,6 +471,9 @@ struct ChatSurfaceView: View {
                 ZStack(alignment: .bottomTrailing) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
+                            if store.ide?.hasOlder == true, !sessionState.timelineEvents.isEmpty {
+                                OlderTurnsButton { await store.loadOlderIDETurns() }
+                            }
                             if sessionState.timelineEvents.isEmpty {
                                 EmptyChatView(sessionTitle: sessionState.currentSession?.title)
                             }
@@ -471,8 +487,8 @@ struct ChatSurfaceView: View {
                                         isLiveTail: snapshot.liveTailID == event.id
                                     )
                                         .id(event.id)
-                                case .toolCarousel(let steps):
-                                    ToolStepsCarouselView(steps: steps, agentColor: sessionState.agentMode.color)
+                                case .toolSteps(let steps):
+                                    ToolStepsView(steps: steps, agentColor: sessionState.agentMode.color)
                                         .id(item.id)
                                 }
                             }
@@ -601,8 +617,9 @@ struct ChatSurfaceView: View {
         if sessionState.pendingPermission != nil { return "Esperando tu permiso…" }
         if sessionState.pendingQuestion != nil { return "Esperando tu respuesta…" }
         if let activeTool = turn.last(where: { $0.kind == .toolCall && $0.toolState == .running }) {
-            return "\(ToolCallCollapsedView.displayTitle(for: activeTool.toolName))…"
+            return "\(ToolCallCollapsedView.title(of: activeTool))…"
         }
+        if let doing = store.ide?.doing, !doing.isEmpty { return doing }
         if let last = turn.last {
             switch last.kind {
             case .assistantText where !(last.assistantText ?? "").isEmpty: return "Escribiendo respuesta"
@@ -673,12 +690,12 @@ struct ChatSurfaceView: View {
 
     private enum TimelineRenderItem: Identifiable {
         case single(TimelineEvent)
-        case toolCarousel([TimelineEvent])
+        case toolSteps([TimelineEvent])
 
         var id: String {
             switch self {
             case .single(let event): return event.id
-            case .toolCarousel(let steps): return "steps-\(steps.first?.id ?? "")"
+            case .toolSteps(let steps): return "steps-\(steps.first?.id ?? "")"
             }
         }
     }
@@ -707,7 +724,7 @@ struct ChatSurfaceView: View {
             func flushRun() {
                 guard !toolRun.isEmpty else { return }
                 if toolRun.count >= 2 {
-                    items.append(.toolCarousel(toolRun))
+                    items.append(.toolSteps(toolRun))
                 } else {
                     items.append(.single(toolRun[0]))
                 }
@@ -804,6 +821,8 @@ private struct SequenceScopeBanner: View {
 struct ConnectionLostBanner: View {
     let computerName: String?
     let isReconnecting: Bool
+    /// What the computer's engine said, when it says it in plain words.
+    var reason: String?
     let onReconnect: () -> Void
     /// Tries again by itself a few times (after 2, 5 and 15 s) before leaving it to the person.
     @State private var attempts = 0
@@ -861,6 +880,7 @@ struct ConnectionLostBanner: View {
         let who = computerName ?? "Tu computadora"
         if isReconnecting { return "Reconectando con \(who)…" }
         if attempts < Self.delays.count { return "\(who) se desconectó. Reintentando…" }
+        if let reason, !reason.isEmpty { return reason }
         return "\(who) no responde. Revisa que la terminal siga abierta."
     }
 

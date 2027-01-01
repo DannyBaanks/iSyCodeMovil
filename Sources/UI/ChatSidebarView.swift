@@ -35,7 +35,7 @@ public struct ChatSidebarView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: OCSpacing.xs) {
-                    if searchText.isEmpty {
+                    if searchText.isEmpty, store.ide == nil {
                         agentsSection
                     }
                     conversationsSection
@@ -278,13 +278,23 @@ public struct ChatSidebarView: View {
             }
         } label: {
             HStack(spacing: OCSpacing.sm) {
-                Text(session.title)
-                    .font(.subheadline.weight(isActive ? .medium : .regular))
-                    .foregroundColor(OCColor.textPrimary)
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(session.title)
+                        .font(.subheadline.weight(isActive ? .medium : .regular))
+                        .foregroundColor(OCColor.textPrimary)
+                        .lineLimit(1)
+                    if let place = place(of: session) {
+                        Text(place).font(.caption2).foregroundColor(OCColor.textFaint).lineLimit(1)
+                    }
+                }
                 Spacer(minLength: 4)
                 // Several conversations can work at once: show which ones are busy.
-                if store.runningSessionIDs.contains(session.id) {
+                if store.waitingSessionIDs.contains(session.id) {
+                    Image(systemName: "hand.raised.fill")
+                        .font(.caption)
+                        .foregroundColor(OCColor.warning)
+                        .accessibilityLabel("Espera tu permiso")
+                } else if store.runningSessionIDs.contains(session.id) {
                     ProgressView()
                         .controlSize(.small)
                         .tint(OCColor.textSecondary)
@@ -313,6 +323,14 @@ public struct ChatSidebarView: View {
                 }
             }
         }
+    }
+
+    /// With several folders open in the IDE, which one a conversation belongs to, and its branch.
+    private func place(of session: Session) -> String? {
+        guard store.ide != nil else { return nil }
+        let folder = store.projects.count > 1 ? store.projects.first { $0.id == session.projectId }?.name : nil
+        let words = [folder, session.lastEventSummary].compactMap { $0 }
+        return words.isEmpty ? nil : words.joined(separator: " · ")
     }
 
     // MARK: Account row: everything that isn't a conversation lives behind it
@@ -454,6 +472,7 @@ public struct ChatLandingView: View {
     @ObservedObject private var isymcpStore = ISyMCPStore.shared
     @ObservedObject private var loopback = LoopbackDeviceSession.shared
     @State private var showStartError = false
+    @State private var showModels = false
     @State private var sending = false
     @State private var hasAnimatedEntrance = false
     @StateObject private var mediaCoordinator = MultimodalComposerCoordinator()
@@ -537,15 +556,28 @@ public struct ChatLandingView: View {
                     status: runtime.readiness.needsNoChoice ? nil : "Toca para elegir uno",
                     statusTint: runtime.readiness.needsNoChoice ? nil : OCColor.warning
                 ) {
-                    router.openRuntimeSetup(track: runtime.isLocal ? .local : .connected, providerID: runtime.providerID)
+                    pickModel(runtime)
                 }
                 .accessibilityIdentifier("chat-assistant-selector")
             }
+        }
+        .sheet(isPresented: $showModels) {
+            ModelPickerSheet(selectedModel: Binding(get: { sessionState.selectedModel }, set: { if let model = $0 { store.setModel(model) } }),
+                             models: store.availableModels)
+                .environmentObject(store)
         }
         .alert("No se pudo abrir la conversación", isPresented: $showStartError) {
             Button("Volver al borrador") { isInputFocused = true }
         } message: {
             Text("Tu mensaje sigue en el compositor. Revisa la conexión y vuelve a enviarlo.")
+        }
+    }
+
+    private func pickModel(_ runtime: RuntimeSelectionSnapshot) {
+        if store.ide != nil {
+            showModels = true
+        } else {
+            router.openRuntimeSetup(track: runtime.isLocal ? .local : .connected, providerID: runtime.providerID)
         }
     }
 
@@ -584,6 +616,28 @@ public struct ChatLandingView: View {
                 }
                 .buttonStyle(OCInteractiveButtonStyle())
                 .accessibilityIdentifier("landing-choose-model")
+            }
+
+            if let ide = store.ide, let folder = sessionState.currentProject {
+                Menu {
+                    ForEach(store.projects) { option in
+                        Button {
+                            store.startIn(option)
+                        } label: {
+                            if option.id == folder.id { Label(option.name, systemImage: "checkmark") } else { Text(option.name) }
+                        }
+                    }
+                } label: {
+                    Label("\(folder.name) en \(ide.pairing.computer)", systemImage: "folder")
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(OCColor.textSecondary)
+                        .lineLimit(1)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(OCColor.bgLayer1))
+                }
+                .disabled(store.projects.count < 2)
+                .accessibilityIdentifier("landing-folder")
             }
 
             if let link = store.sandboxLink {
@@ -629,7 +683,12 @@ public struct ChatLandingView: View {
     }
 
     private var suggestedPrompts: [(label: String, text: String)] {
-        [
+        if store.ide != nil {
+            return [("Explica este proyecto", "Explora este proyecto y dime qué hace y cómo está organizado."),
+                    ("¿Qué cambió?", "Revisa los cambios sin commit de este proyecto y explícamelos."),
+                    ("Busca un bug", "Busca un error real en este proyecto, demuéstralo con una prueba y dime cómo lo arreglarías.")]
+        }
+        return [
             ("Resume mis correos", "Revisa mis últimos correos de Gmail y dime qué es importante"),
             ("¿Qué tengo hoy?", "¿Qué eventos tengo hoy en mi agenda?"),
             store.sandboxLink != nil
@@ -696,13 +755,11 @@ public struct ChatLandingView: View {
                 // here "Modelo" opens the engine setup.
                 ComposerOptionsButton(
                     coordinator: mediaCoordinator,
-                    agentMode: $store.sessionState.agentMode,
+                    agentMode: store.agentModeChoice,
                     flowMode: $store.sessionState.flowMode,
-                    availableModes: AgentMode.allCases,
+                    availableModes: store.ide == nil ? AgentMode.allCases : store.availableAgents.compactMap(AgentMode.init(rawValue:)),
                     modelName: runtime.modelName ?? runtime.providerName,
-                    onModelTap: {
-                        router.openRuntimeSetup(track: runtime.isLocal ? .local : .connected, providerID: runtime.providerID)
-                    }
+                    onModelTap: { pickModel(runtime) }
                 )
 
                 TextField("Pregunta lo que quieras…", text: $router.landingDraft, axis: .vertical)

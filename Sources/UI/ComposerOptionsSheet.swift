@@ -66,6 +66,7 @@ private struct ComposerOptionsSheet: View {
     let pick: (@escaping () -> Void) -> Void
     let coordinator: MultimodalComposerCoordinator
     @Environment(\.dynamicTypeSize) private var textSize
+    @EnvironmentObject private var store: WorkbenchStore
     @State private var showMore = false
 
     var body: some View {
@@ -73,8 +74,10 @@ private struct ComposerOptionsSheet: View {
             VStack(alignment: .leading, spacing: OCSpacing.xl) {
                 attachTiles
 
+                if store.ide == nil {
                 // Which connectors this conversation may use, like the "+" menu of Claude and ChatGPT.
                 ConversationConnectorsSection(close: pick)
+                }
 
                 VStack(alignment: .leading, spacing: OCSpacing.md) {
                     sectionTitle("Modo")
@@ -105,6 +108,7 @@ private struct ComposerOptionsSheet: View {
                             }
                         }
                     }
+                    if store.ide == nil {
                     Toggle(isOn: $flowMode) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Aprobar lo rutinario solo")
@@ -117,6 +121,7 @@ private struct ComposerOptionsSheet: View {
                     }
                     .onChange(of: flowMode) { _ in OCHaptics.selection() }
                     .animation(reduceMotion ? nil : OCMotion.expoOut(), value: flowMode)
+                    }
                 }
 
                 // The model is chosen from the title at the top of the chat, the one

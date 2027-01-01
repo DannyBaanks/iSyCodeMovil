@@ -80,6 +80,7 @@ public enum RemoteBackendType: String, Sendable, CaseIterable {
     case claudeCode = "claude_code"
     case gemini = "gemini"
     case openisy = "openisy"
+    case isycode = "isycode"
     
     public var displayName: String {
         switch self {
@@ -90,6 +91,7 @@ public enum RemoteBackendType: String, Sendable, CaseIterable {
         case .claudeCode: return "Claude Code"
         case .gemini: return "Gemini"
         case .openisy: return "OpenISy"
+        case .isycode: return "ISyCode IDE"
         }
     }
 }

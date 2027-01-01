@@ -43,6 +43,7 @@ public struct ComputersView: View {
     @ObservedObject private var isymcp = ISyMCPStore.shared
     @State private var links: [StoredComputerLink] = []
     @State private var showAdd = false
+    @State private var showIDE = false
     @State private var linkToConfirm: String?
     @State private var busyID: String?
 
@@ -90,7 +91,7 @@ public struct ComputersView: View {
                         Text("Todavía no hay computadoras")
                             .font(.headline)
                             .foregroundColor(OCColor.textPrimary)
-                        Text("Agrega una con el código QR que aparece en su terminal.")
+                        Text("Conecta la tuya con el código que da /movil en ISyCode IDE.")
                             .font(.subheadline)
                             .foregroundColor(OCColor.textSecondary)
                     }
@@ -109,30 +110,31 @@ public struct ComputersView: View {
                         .accessibilityIdentifier("computer-row-\(entry.id)")
                     }
                 } footer: {
-                    Text("Una computadora con OpenCode, Codex o Grok responde en el chat. Solo una a la vez.")
+                    Text("Una computadora responde en el chat a la vez.")
                 }
+            }
+
+            Section {
+                Button {
+                    showIDE = true
+                } label: {
+                    Label("Conectar mi PC", systemImage: "desktopcomputer")
+                        .font(.body.weight(.semibold))
+                }
+                .accessibilityIdentifier("computers-ide")
+            } footer: {
+                Text("Con ISyCode IDE abierto, escribe /movil en la PC y pon aquí el código.")
             }
 
             Section {
                 Button {
                     showAdd = true
                 } label: {
-                    Label("Agregar computadora", systemImage: "plus")
-                        .font(.body.weight(.semibold))
+                    Label("Agregar de otra forma", systemImage: "plus")
                 }
                 .accessibilityIdentifier("computers-add")
-            }
-
-            Section {
-                NavigationLink {
-                    IDEChatView()
-                } label: {
-                    Label("Chat del IDE", systemImage: "bubble.left.and.bubble.right")
-                        .frame(minHeight: 44)
-                }
-                .accessibilityIdentifier("computers-ide-chat")
             } footer: {
-                Text("Usa el PIN de la PC para ver la conversación que autorices allí.")
+                Text("Para ISyMCP, OpenCode, Codex o Grok en una terminal.")
             }
 
             if assistant.developerMode {
@@ -140,6 +142,11 @@ public struct ComputersView: View {
                     NavigationLink("Conexiones avanzadas (IP, sandbox, VPN, PIN)") {
                         ConnectionsView()
                     }
+                    // The previous link, for an IDE that doesn't have /movil yet.
+                    NavigationLink("Chat del IDE con PIN") {
+                        IDEChatView()
+                    }
+                    .accessibilityIdentifier("computers-ide-chat")
                 }
             }
         }
@@ -147,6 +154,13 @@ public struct ComputersView: View {
         .navigationBarTitleDisplayMode(.large)
         .task { await reload() }
         .refreshable { await reload() }
+        .sheet(isPresented: $showIDE, onDismiss: { Task { await reload() } }) {
+            NavigationStack {
+                ConnectIDEView { showIDE = false }
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { showIDE = false } } }
+            }
+            .environmentObject(store)
+        }
         .sheet(isPresented: $showAdd, onDismiss: {
             // The confirmation sheet lives at the app's root: open it once this one is gone.
             if let pending = linkToConfirm {
@@ -159,6 +173,7 @@ public struct ComputersView: View {
                 linkToConfirm = otherLink
                 showAdd = false
             }
+            .environmentObject(store)
         }
     }
 
@@ -274,7 +289,7 @@ struct ComputerRow: View {
                 case .connecting:
                     return RowState(text: "Conectando…", tint: OCColor.warning, action: nil)
                 default:
-                    return RowState(text: "Se desconectó. Revisa que la terminal siga abierta.", tint: OCColor.danger, action: ("Reconectar", .reconnect))
+                    return RowState(text: link.kind == .isycode ? "Sin conexión. Revisa que el IDE y Tailscale estén abiertos." : "Se desconectó. Revisa que la terminal siga abierta.", tint: OCColor.danger, action: ("Reconectar", .reconnect))
                 }
             }
             return RowState(text: "Guardada · \(link.kind.displayName)", tint: OCColor.textFaint, action: ("Usar", .use))
@@ -292,7 +307,7 @@ enum ComputerDisplay {
         case .isymcp:
             return isymcp.displayName
         case .agent(let link):
-            return ComputerNames.display(id: link.id, reported: nil, fallback: "\(link.kind.displayName) en \(link.host)")
+            return ComputerNames.display(id: link.id, reported: link.name, fallback: "\(link.kind.displayName) en \(link.host)")
         case .sandbox(let state):
             return ComputerNames.display(id: entry.id, reported: nil, fallback: state.repo ?? state.projectName)
         }
@@ -583,12 +598,18 @@ struct ComputerDetailView: View {
                 LabeledContent("Dirección", value: "\(link.host):\(link.port)")
             }
         } footer: {
-            Text("\(link.kind.displayName) corre en la computadora y te pide permiso antes de cambiar archivos o correr comandos.")
+            Text(link.kind == .isycode
+                ? (isActive && store.ide?.sharesEverything == false ? "Este iPhone tiene una sola conversación. Para llevar todo, escribe /movil todo en la PC y conéctate otra vez." : "Ves las mismas conversaciones que en la PC, con sus permisos y su Git.")
+                : "\(link.kind.displayName) corre en la computadora y te pide permiso antes de cambiar archivos o correr comandos.")
         }
         if isActive, store.connectionHealth == .disconnected, !store.connectionStatus.isEmpty {
             Section {
-                ConnectionProblemText(message: "Se perdió la conexión. Revisa que la terminal de la computadora siga abierta.",
-                                      detail: store.connectionStatus)
+                if link.kind == .isycode {
+                    ConnectionProblemText(message: store.connectionStatus, detail: nil)
+                } else {
+                    ConnectionProblemText(message: "Se perdió la conexión. Revisa que la terminal de la computadora siga abierta.",
+                                          detail: store.connectionStatus)
+                }
             }
         }
         Section {
@@ -719,6 +740,7 @@ struct ConnectionProblemText: View {
 /// Any of our links works here; the app figures out which kind it is.
 struct AddComputerSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var store: WorkbenchStore
     @ObservedObject private var isymcp = ISyMCPStore.shared
     /// For links that need the confirmation screen (an agent or a folder of the computer).
     let confirmOtherLink: (String) -> Void
@@ -777,7 +799,7 @@ struct AddComputerSheet: View {
                     if pairing || isymcp.isBusy {
                         HStack(spacing: 8) {
                             ProgressView()
-                            Text("Emparejando… confirma con Face ID.")
+                            Text(isymcp.isBusy ? "Emparejando… confirma con Face ID." : "Conectando…")
                                 .font(.subheadline)
                         }
                     }
@@ -910,6 +932,18 @@ struct AddComputerSheet: View {
                     problem = isymcp.errorMessage ?? "No se pudo emparejar. Pide un código nuevo en la computadora."
                     handled = false
                 }
+            }
+        case .ide(let link):
+            pairing = true
+            Task {
+                do {
+                    try await store.pairIDE(server: link.server, code: link.code)
+                    dismiss()
+                } catch {
+                    problem = error.localizedDescription
+                    handled = false
+                }
+                pairing = false
             }
         case .sandbox, .agent:
             confirmOtherLink(text)
