@@ -524,15 +524,17 @@ enum CodeColors {
         guard CodeTokens.knows(language) else { return AttributedString(code) }
         let key = (language + "\u{0}" + code) as NSString
         if let known = cache.object(forKey: key) { return known.value }
-        var painted = AttributedString(code)
-        let tokens = CodeTokens.scan(code, language: language)
-        var at = painted.startIndex, offset = 0
-        for token in tokens {
-            let start = painted.unicodeScalars.index(at, offsetBy: token.range.lowerBound - offset)
-            let end = painted.unicodeScalars.index(start, offsetBy: token.range.count)
-            painted[start..<end].foregroundColor = color(token.kind)
-            (at, offset) = (end, token.range.upperBound)
+        let text = Array(code.unicodeScalars)
+        func piece(_ range: Range<Int>) -> AttributedString { AttributedString(String(String.UnicodeScalarView(text[range]))) }
+        var painted = AttributedString(), at = 0
+        for token in CodeTokens.scan(code, language: language) {
+            painted.append(piece(at..<token.range.lowerBound))
+            var word = piece(token.range)
+            word.foregroundColor = color(token.kind)
+            painted.append(word)
+            at = token.range.upperBound
         }
+        painted.append(piece(at..<text.count))
         cache.countLimit = 200
         cache.setObject(Box(painted), forKey: key)
         return painted
