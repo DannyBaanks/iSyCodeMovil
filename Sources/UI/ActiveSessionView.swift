@@ -6,6 +6,8 @@ public struct ActiveSessionView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showDisconnectConfirm = false
     @State private var showSandboxPanel = false
+    @State private var showGusTasks = false
+    @AppStorage("ide.gus.enabled") private var gusEnabled = false
     let onOpenSidebar: (() -> Void)?
     
     public init(onOpenSidebar: (() -> Void)? = nil) {
@@ -99,6 +101,32 @@ public struct ActiveSessionView: View {
                 reduceMotion ? nil : OCMotion.softOut(),
                 value: store.backendMode == .remote && store.connectionHealth == .disconnected
             )
+            if let ide = store.ide, sessionState.activeSurface == .chat {
+                HStack {
+                    Button {
+                        gusEnabled.toggle()
+                        ide.gusEnabled = gusEnabled
+                    } label: {
+                        Label(gusEnabled ? "GUS coordina" : "Activar GUS", systemImage: "point.3.connected.trianglepath.dotted")
+                            .foregroundColor(gusEnabled ? OCColor.agentBuild : OCColor.textSecondary)
+                    }
+                    Spacer()
+                    if ide.sharesEverything {
+                        Button { showGusTasks = true } label: {
+                            Label("Tareas", systemImage: "checklist")
+                        }
+                    }
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, OCSpacing.contentMargin)
+                .frame(minHeight: 44)
+                .onAppear { ide.gusEnabled = gusEnabled }
+                .onChange(of: gusEnabled) { ide.gusEnabled = $0 }
+                .sheet(isPresented: $showGusTasks) {
+                    GusTaskList(ide: ide).environmentObject(store)
+                }
+                .onChange(of: sessionState.pendingPermission?.id) { _ in showGusTasks = false }
+            }
             if let waiting = store.waitingNotice {
                 IDEWaitingBanner(title: waiting.title, open: {
                     sessionState.activeSurface = .chat
@@ -302,6 +330,14 @@ public struct ActiveSessionView: View {
                 .environmentObject(store)
         }
         .sheet(item: $sessionState.pendingPermission) { event in
+            if let question = event.ideApproval, question.kind == "gus_model", let ide = store.ide {
+                GusModelChoice(question: question, client: ide.client)
+                    .id(question.id)
+                    .environmentObject(store)
+                    .environmentObject(sessionState)
+                    .presentationDetents([.large])
+                    .interactiveDismissDisabled()
+            } else {
             PermissionView(
                 event: event,
                 onAllow: {
@@ -322,6 +358,7 @@ public struct ActiveSessionView: View {
             )
             .presentationDetents([.medium, .large])
             .interactiveDismissDisabled()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .composerSend)) { notification in
             if let text = notification.object as? String {

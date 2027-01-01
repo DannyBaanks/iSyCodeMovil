@@ -264,6 +264,13 @@ public struct IDEConnection: Codable, Equatable, Sendable {
     public let models: [String]
 }
 
+public struct IDEGusTasks: Decodable, Sendable {
+    public struct Job: Decodable, Sendable, Identifiable {
+        public let id, session, task, mode, provider, model, status, result, coordinator: String
+    }
+    public let tasks: [Job]
+}
+
 public struct IDEModels: Codable, Equatable, Sendable {
     public let connections: [IDEConnection]
     public let provider: String
@@ -571,13 +578,21 @@ public final class IDEClient: @unchecked Sendable {
          "files": files.map { ["name": $0.name, "data": $0.data.base64EncodedString()] }]
     }
 
-    public func start(folder: String, text: String, provider: String, model: String, files: [IDEFile] = []) async throws -> String {
+    public func start(folder: String, text: String, provider: String, model: String, files: [IDEFile] = [], gus: Bool = false) async throws -> String {
         let values = Self.message(text, provider, model, files).merging(["folder": folder]) { $1 }
-        return try await post("chats", values, as: NewChat.self, seconds: files.isEmpty ? 30 : 120).id
+        return try await post(gus ? "gus/chats" : "chats", values, as: NewChat.self, seconds: files.isEmpty ? 30 : 120).id
     }
 
-    public func send(_ chat: String, text: String, provider: String, model: String, files: [IDEFile] = []) async throws {
-        try await post("chat/\(chat)/send", Self.message(text, provider, model, files), seconds: files.isEmpty ? 30 : 120)
+    public func send(_ chat: String, text: String, provider: String, model: String, files: [IDEFile] = [], gus: Bool = false) async throws {
+        try await post((gus ? "gus/" : "chat/") + chat + "/send", Self.message(text, provider, model, files), seconds: files.isEmpty ? 30 : 120)
+    }
+
+    public func delegate(_ approval: String, provider: String, model: String) async throws {
+        try await post("approval/" + approval, ["approve": true, "provider": provider, "model": model])
+    }
+
+    public func gusTasks(_ folder: String) async throws -> IDEGusTasks {
+        try await get("folder/" + folder + "/gus")
     }
 
     public func stop(_ chat: String) async throws { try await post("chat/\(chat)/stop", [:]) }

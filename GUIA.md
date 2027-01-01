@@ -238,3 +238,11 @@ El vínculo caduca en una hora. Para revocarlo al instante, cierra el diálogo d
 ### Prueba de la versión anterior
 
 Desde la raíz de Móvil, en una máquina con Python y Swift, ejecuta `python3 -B scripts/test_ide_chat.py /ruta/al/repositorio/ISyCode`. Usa SQLite temporal, el cliente Swift y un servidor HTTP local en puerto efímero. La prueba en iPhone debe comprobar además HTTPS privado, llavero, suspensión y retorno a la app.
+
+## GUS con ISyCode IDE · 0.6.1
+
+Conecta el iPhone a una PC con la versión del IDE que incluye GUS. En el chat del IDE toca **Activar GUS**. Elige la conexión y el modelo del chat para el coordinador y envía tu objetivo. Puedes desactivarlo tocando **GUS coordina**.
+
+Para cada tarea revisa el texto y los límites en **Delegar con GUS**. Selecciona **Proveedor** y **Modelo** y comprueba el ID completo. **Aceptar y enviar** autoriza ese encargo una sola vez. **Rechazar** lo descarta. El IDE puede pedir autorización aparte para aplicar un cambio. Si falta un modelo, revisa las conexiones en la PC y vuelve a proponer el encargo.
+
+Con **/movil todo**, toca **Tareas** para ver los estados, los modelos asignados y las entregas de la carpeta. Puedes volver a la conversación desde cada tarea. Con acceso a un solo chat puedes decidir sus encargos sin ver los de otras conversaciones. El IDE debe seguir abierto.

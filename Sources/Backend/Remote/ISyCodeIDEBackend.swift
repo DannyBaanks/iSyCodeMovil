@@ -44,6 +44,7 @@ public final class ISyCodeIDEBackend: WorkbenchBackend {
 
     public var connectionStatus: String { "Conectado a \(pairing.computer)" }
     public var sharesEverything: Bool { pairing.sharesEverything }
+    public var gusEnabled = false
     public var isBusy: Bool { conversation.isBusy }
     public var hasOlder: Bool { conversation.older }
     public var doing: String { conversation.doing }
@@ -381,7 +382,7 @@ public final class ISyCodeIDEBackend: WorkbenchBackend {
         let pick = chosen[chat]
         do {
             if let folder = drafts[chat] {
-                let made = try await client.start(folder: folder, text: text, provider: pick?.provider ?? "", model: pick?.model ?? "", files: files)
+                let made = try await client.start(folder: folder, text: text, provider: pick?.provider ?? "", model: pick?.model ?? "", files: files, gus: gusEnabled)
                 drafts[chat] = nil
                 chosen[chat] = nil
                 if let index = outbox.firstIndex(where: { $0.id == item.id }) { (outbox[index].chat, outbox[index].delivered) = (made, true) }
@@ -390,7 +391,7 @@ public final class ISyCodeIDEBackend: WorkbenchBackend {
                 sendWorkbenchEvent(.sessionBecame(old: chat, new: made))
                 if onScreen { follow(made) }
             } else {
-                try await client.send(chat, text: text, provider: pick?.provider ?? "", model: pick?.model ?? "", files: files)
+                try await client.send(chat, text: text, provider: pick?.provider ?? "", model: pick?.model ?? "", files: files, gus: gusEnabled)
                 chosen[chat] = nil
                 if let index = outbox.firstIndex(where: { $0.id == item.id }) { outbox[index].delivered = true }
             }

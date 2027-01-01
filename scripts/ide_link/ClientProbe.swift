@@ -64,6 +64,19 @@ import Foundation
             fatalError("Se contestó dos veces")
         } catch IDEError.said(410, _) {}
         try await client.stop(chat)
+        try await client.send(chat, text: "Delega la revisión", provider: "jefe", model: "gus/v1", gus: true)
+        let jobs = try await client.gusTasks(folder.id)
+        precondition(jobs.tasks.isEmpty)
+        do {
+            try await client.answer("gus1", approve: true)
+            fatalError("Se delegó sin modelo")
+        } catch IDEError.said(422, _) {}
+        try await client.delegate("gus1", provider: "equipo", model: "dev/v3")
+        do {
+            try await client.delegate("gus1", provider: "equipo", model: "dev/v3")
+            fatalError("Se reutilizó la selección")
+        } catch IDEError.said(410, _) {}
+        try await client.stop(chat)
         try await client.rename(chat, title: "Otro título")
 
         // Git, for real: read, review, a stale review, commit, branch.

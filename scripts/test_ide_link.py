@@ -48,7 +48,16 @@ class Desk:
         self.asks = [item for item in self.asks if item["id"] != identifier]
         return True
 
-    def send(self, folder, session, text, provider, model, files=()):
+    def choose_delegate(self, identifier, pair):
+        assert identifier == "gus1" and pair == ("equipo", "dev/v3")
+        self.asks.clear()
+        return True
+
+    def send(self, folder, session, text, provider, model, files=(), *, gus=False):
+        if text == "Delega la revisión":
+            assert gus and (provider, model) == ("jefe", "gus/v1")
+            self.asks.append({"id": "gus1", "folder": folder, "session": session, "kind": "gus_model",
+                              "tool": "user.ask", "path": "", "title": "GUS", "detail": "revisa esta tarea"})
         from core.conversations import ConversationStore
         if (folder, session) in self.running:
             self.running[(folder, session)]["queued"].append(text)
