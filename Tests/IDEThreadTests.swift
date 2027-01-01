@@ -17,4 +17,34 @@ final class IDEThreadTests: XCTestCase {
         XCTAssertNoThrow(try thread([.init(id: "2", role: "assistant", text: full)]).validated(expectedID: nil))
         XCTAssertThrowsError(try thread([.init(id: "2", role: "assistant", text: full + "a")]).validated(expectedID: nil))
     }
+
+    func testAssistantMarkdownAndPrivateSuggestionMarker() throws {
+        let raw = #"""
+        # Informe
+
+        Texto **importante**.
+
+        - Primera prueba
+        - Segunda prueba
+
+        | Estado | Resultado |
+        |---|---|
+        | Chat | ✅ |
+
+        <!--isycode-next:["Sigue","Prueba","Revisa"]-->
+        """#
+        let safe = try IDEThread(id: "a", state: "completed", messages: [
+            .init(id: "1", role: "assistant", text: raw)
+        ]).validated(expectedID: "a")
+        XCTAssertTrue(safe.messages[0].text.contains("# Informe"))
+        XCTAssertTrue(safe.messages[0].text.contains("- Primera prueba"))
+        XCTAssertFalse(safe.messages[0].text.contains("isycode-next"))
+        XCTAssertEqual(ChatMarkdownParser.parse(safe.messages[0].text), [
+            .heading(level: 1, text: "Informe"),
+            .paragraph("Texto **importante**."),
+            .bullet(indent: 0, text: "Primera prueba"),
+            .bullet(indent: 0, text: "Segunda prueba"),
+            .table(["| Estado | Resultado |", "|---|---|", "| Chat | ✅ |"])
+        ])
+    }
 }

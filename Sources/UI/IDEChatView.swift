@@ -112,10 +112,14 @@ struct IDEChatView: View {
                             Text(user ? "Tú" : "Asistente")
                                 .font(.caption.weight(.semibold))
                                 .foregroundColor(OCColor.textSecondary)
-                            Text(verbatim: message.text)
-                                .font(.body)
-                                .foregroundColor(OCColor.textPrimary)
-                                .textSelection(.enabled)
+                            if user {
+                                Text(verbatim: message.text)
+                                    .font(.body)
+                                    .foregroundColor(OCColor.textPrimary)
+                                    .textSelection(.enabled)
+                            } else {
+                                IDEChatMarkdown(message: message)
+                            }
                         }
                         .padding(user ? 12 : 0)
                         .background(user ? OCColor.bgLayer1 : Color.clear, in: RoundedRectangle(cornerRadius: 12))
@@ -188,5 +192,69 @@ struct IDEChatView: View {
         case .rejected: return "La PC rechazó la propuesta. Puedes editarla."
         case nil: return "Revisa la propuesta en la PC. Si la aceptas, se copiará al borrador para que la envíes allí."
         }
+    }
+}
+
+/// Reuses the app's block parser so streamed paragraphs, lists, tables and code
+/// keep their structure in the remote IDE conversation too.
+private struct IDEChatMarkdown: View, Equatable {
+    let message: IDEMessage
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.message == rhs.message }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            ForEach(Array(ChatMarkdownParser.cachedParse(message.text).enumerated()), id: \.offset) { _, block in
+                switch block {
+                case .paragraph(let value): inline(value)
+                case .heading(let level, let value):
+                    inline(value).font(.system(size: level <= 1 ? 20 : level == 2 ? 18 : 16, weight: .semibold))
+                case .bullet(let indent, let value):
+                    HStack(alignment: .firstTextBaseline, spacing: 8) { Text("•"); inline(value) }
+                        .padding(.leading, CGFloat(indent) * 14)
+                case .numbered(let indent, let number, let value):
+                    HStack(alignment: .firstTextBaseline, spacing: 8) { Text("\(number)."); inline(value) }
+                        .padding(.leading, CGFloat(indent) * 14)
+                case .quote(let value):
+                    inline(value).foregroundColor(OCColor.textSecondary)
+                        .padding(.leading, 12)
+                        .overlay(alignment: .leading) { Rectangle().fill(OCColor.borderBase).frame(width: 3) }
+                case .code(let language, let value):
+                    VStack(alignment: .leading, spacing: 5) {
+                        if !language.isEmpty { Text(language).font(.caption2).foregroundColor(OCColor.textFaint) }
+                        Text(verbatim: value).font(.system(size: 13, design: .monospaced))
+                            .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(10).background(OCColor.bgDeep, in: RoundedRectangle(cornerRadius: 9))
+                case .table(let rows):
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                            let cells = row.trimmingCharacters(in: CharacterSet(charactersIn: "|"))
+                                .components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+                            if !cells.allSatisfy({ !$0.isEmpty && $0.allSatisfy({ $0 == "-" || $0 == ":" }) }) {
+                                HStack(alignment: .top, spacing: 10) {
+                                    ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
+                                        inline(cell).frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                }
+                                .padding(.vertical, 3)
+                                .overlay(alignment: .bottom) { Rectangle().fill(OCColor.borderMuted).frame(height: 0.5) }
+                            }
+                        }
+                    }
+                    .padding(8).background(OCColor.bgLayer1, in: RoundedRectangle(cornerRadius: 8))
+                case .rule: Divider().overlay(OCColor.borderBase)
+                }
+            }
+        }
+        .font(.body)
+        .foregroundColor(OCColor.textPrimary)
+        .textSelection(.enabled)
+    }
+
+    private func inline(_ value: String) -> some View {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return Text((try? AttributedString(markdown: value, options: options)) ?? AttributedString(value))
+            .lineSpacing(3)
     }
 }

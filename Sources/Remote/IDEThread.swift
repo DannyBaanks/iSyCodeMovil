@@ -18,13 +18,25 @@ public struct IDEThread: Codable, Equatable, Identifiable, Sendable {
               messages.count <= 80 else { throw MobileHostAPIError.invalidResponse }
         var remaining = 64_000
         var seen = Set<String>()
+        var safeMessages: [IDEMessage] = []
         for message in messages {
             remaining -= message.text.unicodeScalars.count
             guard remaining >= 0, !message.id.isEmpty, message.id.utf8.count <= 128,
                   seen.insert(message.id).inserted,
                   message.role == "user" || message.role == "assistant"
             else { throw MobileHostAPIError.invalidResponse }
+            let text = message.role == "assistant" ? Self.removingNextStepMarker(message.text) : message.text
+            safeMessages.append(IDEMessage(id: message.id, role: message.role, text: text))
         }
-        return self
+        return IDEThread(id: id, state: state, messages: safeMessages)
+    }
+
+    private static func removingNextStepMarker(_ text: String) -> String {
+        let pattern = #"(?s)\n?<!--[ \t]*isycode-next[ \t]*:.*?(?:-->|$)[ \t\r\n]*$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+        let range = NSRange(text.startIndex..., in: text)
+        guard let match = regex.firstMatch(in: text, range: range),
+              let matched = Range(match.range, in: text) else { return text }
+        return String(text[..<matched.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
