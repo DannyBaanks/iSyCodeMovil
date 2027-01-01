@@ -108,20 +108,20 @@ public struct MobileHostAPI: Sendable {
         let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard var components = URLComponents(string: value),
               let scheme = components.scheme?.lowercased(),
-              let host = components.host?.lowercased(),
+              let host = components.host?.lowercased(), !host.isEmpty,
               components.user == nil, components.password == nil,
               components.query == nil, components.fragment == nil else {
             throw MobileHostAPIError.invalidBaseURL
         }
         let loopback = host == "localhost" || host == "::1" || host == "[::1]"
-            || host == "127.0.0.1" || host.hasPrefix("127.")
+            || host == "127.0.0.1"
         guard scheme == "https" || (scheme == "http" && loopback) else {
             throw MobileHostAPIError.invalidBaseURL
         }
         // Keep an optional deployment mount point (for example `/isycode`).
         // Restrict it to simple path segments so URL normalization cannot
         // escape the configured prefix or reinterpret encoded separators.
-        let pathSegments = components.path.split(separator: "/", omittingEmptySubsequences: true)
+        let pathSegments = components.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: true)
         guard pathSegments.allSatisfy({ segment in
             !segment.isEmpty && segment != "." && segment != ".."
                 && segment.unicodeScalars.allSatisfy {
@@ -183,7 +183,7 @@ public struct MobileHostAPI: Sendable {
         guard (200..<300).contains(status) else { throw Self.rejection(data: data, status: status) }
     }
 
-    private func send(path: String, method: String, baseURL: URL, apiKey: String? = nil, body: Data? = nil) async throws -> (Data, Int) {
+    func send(path: String, method: String, baseURL: URL, apiKey: String? = nil, body: Data? = nil) async throws -> (Data, Int) {
         guard !path.hasPrefix("/"),
               let endpoint = URLComponents(string: path),
               endpoint.query == nil, endpoint.fragment == nil,
