@@ -112,7 +112,7 @@ private struct ConversationComposer: View {
 
             // Control row: only when something differs from the default, so a plain chat
             // shows just the text box, like Claude and ChatGPT.
-            if sessionState.agentMode != .build || sessionState.flowMode
+            if sessionState.agentMode != .build || (sessionState.flowMode && store.ide == nil)
                 || sessionState.selectedModel?.route == "codex" || sessionState.selectedModel?.route == "grok" {
             ComposerControlRow(
                 agentMode: sessionState.agentMode,

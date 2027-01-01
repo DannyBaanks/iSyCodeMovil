@@ -31,7 +31,7 @@ public struct ModelPickerSheet: View {
                     modelEmptyState
                 } else {
                     List {
-                        if searchText.isEmpty { reasoningSection }
+                        if searchText.isEmpty, store.ide == nil { reasoningSection }
                         ForEach(providers, id: \.self) { provider in
                             providerSection(provider)
                         }

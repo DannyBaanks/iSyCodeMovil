@@ -215,7 +215,7 @@ public struct ActiveSessionView: View {
             
             ToolbarItem(placement: .navigationBarTrailing) {
                 HStack(spacing: OCSpacing.xs) {
-                    if onOpenSidebar != nil {
+                    if onOpenSidebar != nil, store.canStartConversations {
                         Button {
                             Task { _ = await store.openOrCreateConversation(preferNew: true) }
                         } label: {

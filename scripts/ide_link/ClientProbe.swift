@@ -110,7 +110,10 @@ import Foundation
         do {
             _ = try await client.home()
             fatalError("Contestó un IDE cerrado")
-        } catch let error as IDEError { precondition(error == .unreachable) }
+        } catch IDEError.unreachable {
+        } catch IDEError.said(503, _) {}   // it was still saying goodbye
+        _ = tell("open")
+        try await probeEngine(server, tell)
         print("bien")
     }
 }

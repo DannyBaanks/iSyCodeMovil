@@ -1428,6 +1428,12 @@ public final class WorkbenchStore: ObservableObject {
             if health == .connected { lastVerifiedAt = Date() }
 
         case .sessionsChanged:
+            if let ide, connectionHealth != .connected || sessionState.currentProject == nil {
+                // The PC was not there when the app opened, and now it is.
+                await openIDE(ide, preferring: currentSessionID)
+                if connectionHealth == .connected { await loadModelsAndAgents() }
+                break
+            }
             if let home = ide?.home {
                 runningSessionIDs = Set(home.chats.filter { $0.status != "idle" }.map(\.id))
                 waitingSessionIDs = Set(home.chats.filter { $0.status == "waiting" }.map(\.id))
@@ -2207,6 +2213,9 @@ extension WorkbenchStore {
     /// Address of the last IDE, so that pairing again only asks for the code.
     static let ideAddressKey = "iyscode.ideAddress"
 
+    /// With a single shared conversation there is no other to open from here.
+    public var canStartConversations: Bool { ide?.sharesEverything ?? true }
+
     /// The IDE that answers in the chat, when it is one.
     public var ide: ISyCodeIDEBackend? { currentBackend as? ISyCodeIDEBackend }
 
@@ -2302,6 +2311,7 @@ extension WorkbenchStore {
             connectionHealth = .disconnected
             connectionStatus = error.localizedDescription
             lastRuntimeError = nil
+            try? await backend.startEventStream()   // it keeps looking for the PC by itself
         }
     }
 
@@ -2328,27 +2338,40 @@ extension WorkbenchStore {
 
     fileprivate func sendToIDE(_ ide: ISyCodeIDEBackend, _ text: String, in session: Session, attachments: [Attachment],
                                owner: Binding<[Attachment]>) {
-        if attachments.contains(where: { $0.extractedText == nil && $0.type != .context }) {
-            addErrorEvent("Las fotos y archivos de este iPhone todavía no viajan al IDE. Quítalos o pega su texto.")
+        // What lives in the project of the PC is named; what lives in this iPhone travels.
+        let named = attachments.filter { $0.source == .workspace || $0.source == .manual }
+        let own = attachments.filter { $0.source != .workspace && $0.source != .manual }
+        let files = own.compactMap { item in
+            item.path.flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0)) }.map { IDEFile(name: item.name, data: $0) }
+        }
+        guard files.count == own.count else {
+            addErrorEvent("No pude leer uno de los archivos. Quítalo y adjúntalo otra vez.")
             return
         }
-        let pieces = attachments.compactMap { item in item.extractedText.map { "[Archivo adjunto: \(item.name)]\n\($0)" } }
-        let message = ([text] + pieces).filter { !$0.isEmpty }.joined(separator: "\n\n")
+        guard files.count <= IDEClient.mostFiles, files.reduce(0, { $0 + $1.data.count }) <= IDEClient.heaviest else {
+            addErrorEvent("Manda hasta \(IDEClient.mostFiles) archivos por mensaje, y menos de 8 MB entre todos.")
+            return
+        }
+        let mentions = named.compactMap { item in (item.path ?? item.name).isEmpty ? nil : "@" + (item.path ?? item.name) }
+        let words = text.isEmpty ? "Mira lo que te adjunto." : text
+        let message = ([words] + (mentions.isEmpty ? [] : [mentions.joined(separator: " ")])).joined(separator: "\n\n")
         localNotices = []
         sessionState.isProcessing = true
         runningSessionIDs.insert(session.id)
         sessionState.draft(for: session).receivedPrompt(text)
+        // Out of the box at once, so that a second tap never sends them again.
+        let sent = Set(attachments.map(\.id))
+        owner.wrappedValue.removeAll { sent.contains($0.id) }
         Task { [weak self] in
             do {
-                try await ide.send(message, to: session.id)
-                let sent = Set(attachments.map(\.id))
-                owner.wrappedValue.removeAll { sent.contains($0.id) }
+                try await ide.send(message, files: files, to: session.id)
             } catch {
                 guard let self else { return }
                 if !ide.isBusy {
                     self.runningSessionIDs.remove(session.id)
                     if self.currentSessionID == session.id { self.sessionState.isProcessing = false }
                 }
+                owner.wrappedValue.insert(contentsOf: attachments, at: 0)
                 let draft = self.sessionState.draft(for: session)
                 draft.text = draft.text.isEmpty ? text : text + "\n\n" + draft.text   // nothing that was written is lost
                 if self.currentSessionID == session.id { self.addErrorEvent("No se envió: \(error.localizedDescription)") }

@@ -34,7 +34,7 @@ public final class ISyCodeIDEBackend: WorkbenchBackend {
     /// What the phone asked about a folder's mode and the PC has not repeated yet.
     private var modeAsked: [String: String] = [:]
 
-    private struct Outgoing { let id: String; let chat: String; let text: String; var delivered = false }
+    private struct Outgoing { let id: String; var chat: String; let text: String; var files: [String] = []; var delivered = false }
 
     public init(pairing: IDEPairing) {
         self.pairing = pairing
@@ -202,6 +202,7 @@ public final class ISyCodeIDEBackend: WorkbenchBackend {
             var row = TimelineEvent(id: item.id, kind: .userPrompt, timestamp: seen(item.id, ""), agentMode: mode)
             row.promptText = item.text
             row.isQueued = conversation.isBusy
+            row.attachments = item.files.map { Attachment(id: item.id + $0, type: .file, state: .uploading, name: $0) }
             rows.append(row)
         }
         return rows
@@ -342,7 +343,13 @@ public final class ISyCodeIDEBackend: WorkbenchBackend {
 
     public func loadHistory(sessionID: String) async throws -> [TimelineEvent] {
         guard drafts[sessionID] == nil else { return events(sessionID) }
-        let picture = try await client.picture(sessionID, turns: turns)
+        let picture: IDEPicture
+        do {
+            picture = try await client.picture(sessionID, turns: turns)
+        } catch {
+            if error as? IDEError == .unreachable, currentSessionID == sessionID { follow(sessionID) }   // it opens when the PC is back
+            throw error
+        }
         answered()
         guard currentSessionID == sessionID else { return [] }
         take(picture, sessionID)
@@ -367,23 +374,23 @@ public final class ISyCodeIDEBackend: WorkbenchBackend {
 
     /// Sends a message. While the agent works it waits its turn and the agent reads it at its next step,
     /// as when it is written on the PC.
-    public func send(_ text: String, to chat: String) async throws {
-        let item = Outgoing(id: "envio." + UUID().uuidString, chat: chat, text: text)
+    public func send(_ text: String, files: [IDEFile] = [], to chat: String) async throws {
+        let item = Outgoing(id: "envio." + UUID().uuidString, chat: chat, text: text, files: files.map(\.name))
         outbox.append(item)
         if currentSessionID == chat { sendWorkbenchEvent(.timeline(sessionID: chat, events: events(chat))) }
         let pick = chosen[chat]
         do {
             if let folder = drafts[chat] {
-                let made = try await client.start(folder: folder, text: text, provider: pick?.provider ?? "", model: pick?.model ?? "")
+                let made = try await client.start(folder: folder, text: text, provider: pick?.provider ?? "", model: pick?.model ?? "", files: files)
                 drafts[chat] = nil
                 chosen[chat] = nil
-                outbox = outbox.map { $0.id == item.id ? Outgoing(id: $0.id, chat: made, text: $0.text, delivered: true) : $0 }
+                if let index = outbox.firstIndex(where: { $0.id == item.id }) { (outbox[index].chat, outbox[index].delivered) = (made, true) }
                 let onScreen = currentSessionID == chat
                 if onScreen { currentSessionID = made }
                 sendWorkbenchEvent(.sessionBecame(old: chat, new: made))
                 if onScreen { follow(made) }
             } else {
-                try await client.send(chat, text: text, provider: pick?.provider ?? "", model: pick?.model ?? "")
+                try await client.send(chat, text: text, provider: pick?.provider ?? "", model: pick?.model ?? "", files: files)
                 chosen[chat] = nil
                 if let index = outbox.firstIndex(where: { $0.id == item.id }) { outbox[index].delivered = true }
             }

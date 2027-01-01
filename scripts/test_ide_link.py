@@ -21,14 +21,18 @@ class Desk:
 
     def __init__(self, folders):
         self.folders_, self.running, self.asks = folders, {}, []
+        self.modes, self.model = {}, ""
 
     def folders(self):
         from core.conversations import ConversationStore
-        return [{"path": str(f), "label": f.name, "repo": "", "current": f == self.folders_[0], "mode": "coder",
+        return [{"path": str(f), "label": f.name, "repo": "", "current": f == self.folders_[0], "mode": self.mode(str(f)),
                  "sessions": ConversationStore(f).list(), "running": {s for p, s in self.running if p == str(f)}} for f in self.folders_]
 
-    def mode(self, _folder):
-        return "coder"
+    def mode(self, folder):
+        return self.modes.get(folder, "coder")
+
+    def set_mode(self, folder, mode):
+        self.modes[folder] = mode
 
     def live(self, folder, session):
         return self.running.get((folder, session))
@@ -44,8 +48,13 @@ class Desk:
         self.asks = [item for item in self.asks if item["id"] != identifier]
         return True
 
-    def send(self, folder, session, text, _provider, _model):
+    def send(self, folder, session, text, provider, model, files=()):
         from core.conversations import ConversationStore
+        if (folder, session) in self.running:
+            self.running[(folder, session)]["queued"].append(text)
+            return session
+        self.model = f"{provider} {model}"
+        assert [(name, len(raw)) for name, raw in files] in ([], [("foto.jpg", 700_000)])
         session = session or ConversationStore(folder).create(title=text[:30])
         self.running[(folder, session)] = {"turn": "", "prompt": text, "items": [("text", ["Voy por"])], "doing": "Escribiendo",
                                            "stopping": False, "queued": []}
@@ -72,6 +81,7 @@ def run(desktop):
         os.environ.update(HOME=str(tmp), ISYCODE_IDE_HOME=str(tmp / "ide"), XDG_CONFIG_HOME=str(tmp / "config"),
                           GIT_AUTHOR_NAME="Prueba", GIT_AUTHOR_EMAIL="prueba@example.com",
                           GIT_COMMITTER_NAME="Prueba", GIT_COMMITTER_EMAIL="prueba@example.com")
+        from core.conversations import ConversationStore
         from core.mobile_api import MobileApi
         from core.mobile_link import MobileLink
 
@@ -88,14 +98,21 @@ def run(desktop):
         (one / ".env").write_text("CLAVE=1\n")
 
         target = tmp / "probe"
-        subprocess.run(["swiftc", "-swift-version", "5", "-module-cache-path", str(tmp / "cache"),
-                        *[str(ROOT / "Sources" / path) for path in ("Persistence/KeychainHelper.swift", "Remote/IDELink.swift",
-                                                                    "Remote/UnifiedPatch.swift")],
-                        str(ROOT / "scripts/IDELinkProbe.swift"), "-o", str(target)], check=True)
+        here = ROOT / "scripts/ide_link"
+        swiftc = ["swiftc", "-swift-version", "5", "-suppress-warnings", "-module-cache-path", str(tmp / "cache")]
+        subprocess.run([*swiftc, "-emit-module", "-emit-library", "-static", "-module-name", "SwiftUI", "-o", str(tmp / "libSwiftUI.a"),
+                        str(here / "SwiftUIStandIn.swift")], check=True, cwd=tmp)
+        sources = ["Persistence/KeychainHelper.swift", "Remote/IDELink.swift", "Remote/UnifiedPatch.swift", "Remote/CodexPairing.swift",
+                   "Remote/GrokPairing.swift", "UI/Models.swift", "Backend/WorkbenchBackend.swift",
+                   "Backend/Remote/RemoteBackend.swift", "Backend/Remote/ISyCodeIDEBackend.swift"]
+        subprocess.run([*swiftc, "-I", str(tmp), "-L", str(tmp), *[str(ROOT / "Sources" / path) for path in sources],
+                        *[str(here / name) for name in ("AppStandIn.swift", "ClientProbe.swift", "EngineProbe.swift")],
+                        "-lSwiftUI", "-o", str(target)], check=True)
 
         desk = Desk([one, two])
         link = MobileLink(MobileApi(desk), owner=None, version="prueba")
         link.start(port=0)
+        port = link.port
         try:
             with subprocess.Popen([str(target), f"http://127.0.0.1:{link.port}"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   text=True) as probe:
@@ -117,8 +134,37 @@ def run(desktop):
                         (one / "nuevo.py").write_text("print('hola')\nprint('otra')\n")
                     elif word == "revoke":
                         link.revoke(link.devices.all()[0]["id"])
-                    elif word == "close":
+                    elif word in {"close", "down"}:
                         link.stop()
+                    elif word == "open":
+                        desk.asks.clear()
+                        link.start(port)
+                    elif word == "model":
+                        answer = desk.model
+                    elif word == "mode":
+                        answer = desk.modes[str(two)]
+                    elif word == "ask":
+                        place = next(iter(desk.running))
+                        desk.asks.append({"id": "q2", "folder": place[0], "session": place[1], "kind": "command", "tool": "bash", "path": "",
+                                          "title": "Ejecutar comando", "detail": "$ ls"})
+                        link.touch()
+                    elif word == "answered":
+                        desk.asks.clear()
+                        link.touch()
+                    elif word == "end":
+                        place = next(iter(desk.running))
+                        desk.stop(*place)
+                        link.touch()
+                    elif word == "up":
+                        store = ConversationStore(place[0])
+                        store.append_response(place[1], store.begin(place[1], "otra", "p", "m", "protocol"), "Mientras no estabas")
+                        link.start(port)
+                    elif word == "other":
+                        session = next(row["id"] for row in ConversationStore(one).list())
+                        desk.send(str(one), session, "otra cosa", "p", "m")
+                        desk.asks.append({"id": "q3", "folder": str(one), "session": session, "kind": "command", "tool": "bash", "path": "",
+                                          "title": "Ejecutar comando", "detail": "$ ls"})
+                        link.touch()
                     elif word == "bien":
                         break
                     else:

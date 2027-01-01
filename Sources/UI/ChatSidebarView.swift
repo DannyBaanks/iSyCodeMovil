@@ -115,6 +115,7 @@ public struct ChatSidebarView: View {
             .background(OCColor.bgLayer1)
             .clipShape(OCRoundedRect(OCRadius.r10))
 
+            if store.canStartConversations {
             Button {
                 OCHaptics.selection()
                 router.openNewConversation()
@@ -129,6 +130,7 @@ public struct ChatSidebarView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Nueva conversación")
             .accessibilityIdentifier("sidebar-new-conversation")
+            }
 
             if showsCloseButton {
                 Button(action: onClose) {
@@ -603,7 +605,24 @@ public struct ChatLandingView: View {
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
 
-            if !runtime.readiness.needsNoChoice {
+            if store.ide != nil, store.connectionHealth == .disconnected {
+                VStack(spacing: OCSpacing.md) {
+                    Text(store.connectionStatus)
+                        .font(.subheadline)
+                        .foregroundColor(OCColor.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: OCSpacing.sm) {
+                        Button("Reintentar") { Task { await store.reconnect() } }
+                            .buttonStyle(.borderedProminent)
+                            .foregroundColor(OCColor.onAccent)
+                            .disabled(store.isConnecting)
+                        Button("Poner otro código") { router.openConnections() }
+                            .buttonStyle(.bordered)
+                    }
+                }
+                .accessibilityIdentifier("landing-pc-away")
+            } else if !runtime.readiness.needsNoChoice {
                 Button {
                     router.openRuntimeSetup(track: runtime.isLocal ? .local : .connected, providerID: runtime.providerID)
                 } label: {

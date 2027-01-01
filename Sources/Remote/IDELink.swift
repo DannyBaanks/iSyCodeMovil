@@ -86,7 +86,6 @@ public enum IDEError: Error, LocalizedError, Sendable, Equatable {
 
     /// The IDE no longer knows this phone: only a new code helps.
     public var needsPairing: Bool { if case .said(401, _) = self { return true }; return false }
-    public var isConnection: Bool { self == .unreachable }
 }
 
 // MARK: - What the IDE tells
@@ -192,6 +191,13 @@ public struct IDEBlock: Codable, Equatable, Sendable, Identifiable {
         path = ""
         seconds = 0
     }
+}
+
+/// A photo or a file of this phone, for the agent.
+public struct IDEFile: Equatable, Sendable {
+    public let name: String
+    public let data: Data
+    public init(name: String, data: Data) { (self.name, self.data) = (name, data) }
 }
 
 /// An answer about one conversation: everything about it, and only the blocks that changed.
@@ -557,13 +563,21 @@ public final class IDEClient: @unchecked Sendable {
 
     private struct NewChat: Decodable { let id: String }
 
-    public func start(folder: String, text: String, provider: String, model: String) async throws -> String {
-        let answer = try await post("chats", ["folder": folder, "text": text, "provider": provider, "model": model], as: NewChat.self)
-        return answer.id
+    /// What the IDE takes with one message.
+    public static let mostFiles = 4, heaviest = 8_000_000
+
+    private static func message(_ text: String, _ provider: String, _ model: String, _ files: [IDEFile]) -> [String: Any] {
+        ["text": text, "provider": provider, "model": model,
+         "files": files.map { ["name": $0.name, "data": $0.data.base64EncodedString()] }]
     }
 
-    public func send(_ chat: String, text: String, provider: String, model: String) async throws {
-        try await post("chat/\(chat)/send", ["text": text, "provider": provider, "model": model])
+    public func start(folder: String, text: String, provider: String, model: String, files: [IDEFile] = []) async throws -> String {
+        let values = Self.message(text, provider, model, files).merging(["folder": folder]) { $1 }
+        return try await post("chats", values, as: NewChat.self, seconds: files.isEmpty ? 30 : 120).id
+    }
+
+    public func send(_ chat: String, text: String, provider: String, model: String, files: [IDEFile] = []) async throws {
+        try await post("chat/\(chat)/send", Self.message(text, provider, model, files), seconds: files.isEmpty ? 30 : 120)
     }
 
     public func stop(_ chat: String) async throws { try await post("chat/\(chat)/stop", [:]) }
