@@ -198,11 +198,36 @@ Cada entrada incluye el identificador, el archivo y la línea. Una misma vista p
 
 Para revisar una captura XML de WebDriverAgent, usa `python3 scripts/ui-doctor.py --snapshot pantalla.xml --expect chat-open-sidebar`. El archivo debe contener el elemento Application y su geometría. Usa un identificador que deba estar visible en esa pantalla. Una captura del teclado permite detectar controles completamente cubiertos. El informe incluye la huella del XML y los hallazgos. El código de salida 0 indica que las reglas ejecutadas no encontraron incidencias, 1 indica hallazgos y 2 indica que el archivo o los argumentos impidieron la inspección. Una sola captura no permite comprobar navegación, envío, movimiento ni recibos.
 
-## ISyCode IDE · Chat del IDE
+## ISyCode IDE · Conectar mi PC
+
+La app puede ser otra ventana de ISyCode IDE: las mismas conversaciones, permisos y Git. Hace falta Tailscale en el iPhone y en la PC, con la misma cuenta.
+
+1. En la PC, con el IDE abierto, escribe `/movil` para llevar esa conversación, o `/movil todo` para llevar todo el IDE.
+2. En el iPhone abre **Tus computadoras → Conectar mi PC** y pon los seis números, o toca **Escanear el QR**. La primera vez también pide la dirección de la PC; el QR ya la trae.
+3. Listo. El iPhone queda guardado y la próxima vez entra solo. Para quitarlo usa **Quitar** en la ventana de `/movil`, o **Olvidar esta computadora** aquí.
+
+| En la app | Qué hace |
+| --- | --- |
+| Chat | Muestra la respuesta mientras se escribe. Puedes agregar algo mientras el agente trabaja: queda **En espera** hasta su siguiente paso |
+| Permisos | Muestra el comando o el cambio completo. **Permitir una vez** vale solo para esa pregunta. Lo que no cabe completo se aprueba en la PC |
+| Barra lateral | Las conversaciones de todas las carpetas, cuáles trabajan y cuáles esperan tu permiso |
+| Git (menú ··· del chat) | Cambios, revisar, commit, subir, ramas, historial y PR con sus pruebas |
+| Archivos | Los del proyecto, solo para leer. Los de claves no se abren |
+| + | Fotos y archivos del iPhone: hasta 4 por mensaje y 8 MB entre todos |
+
+Los avisos llegan con la app abierta. Con la app cerrada, el iPhone no se entera de que el agente pregunta algo hasta que la abres.
+
+### Prueba entre repositorios
+
+Desde la raíz de Móvil, en una máquina Linux con Swift y el Python del IDE: `python scripts/test_ide_link.py /ruta/al/repositorio/ISyCode`. Compila el cliente y el motor reales de la app y los pone a hablar con el servicio real del IDE, con un repositorio Git de prueba. No abre pantallas: en el iPhone hay que comprobar la cámara, el llavero, Tailscale y el regreso desde segundo plano.
+
+## ISyCode IDE · Chat del IDE con PIN (versión anterior)
+
+Para un IDE que todavía no tiene `/movil`. Está en **Tus computadoras**, con el modo desarrollador encendido.
 
 En la PC abre un chat guardado, mantén pulsado el botón de la barra lateral y elige **Compartir chat con iPhone…**. La guía del IDE explica cómo dirigir una URL HTTPS privada al puerto local 8766. El teléfono necesita acceso a esa red. La dirección 127.0.0.1 en el iPhone apunta al propio teléfono.
 
-1. Abre **Tus computadoras → Chat del IDE**. Introduce la URL HTTPS y el PIN de seis dígitos. Si ya tienes otro equipo vinculado, **Cambiar PIN** reemplaza el vínculo guardado. La app conserva un solo vínculo con este servicio.
+1. Abre **Tus computadoras → Chat del IDE con PIN**. Introduce la URL HTTPS y el PIN de seis dígitos. Si ya tienes otro equipo vinculado, **Cambiar PIN** reemplaza el vínculo guardado. La app conserva un solo vínculo con este servicio.
 2. Compara el **Key ID** del teléfono y el ID de la PC. Pulsa **Compartir este chat** en la PC solo si coinciden. El PIN es de un uso y caduca a los cinco minutos.
 3. La vista muestra los últimos 80 mensajes de texto hasta 64 000 caracteres. Se actualiza cada dos segundos mientras está visible y activa. Al volver, recupera la ventana actual completa. El contenido puede quedar recortado y algunas claves y adjuntos se ocultan.
 4. **Proponer a la PC** transmite texto de hasta 4000 caracteres. Si se pierde la respuesta, **Reintentar la misma propuesta** conserva el identificador y el texto. Revisa en la PC las propuestas pendientes antes de cerrar la app por completo. El estado de reintento vive en memoria.
@@ -210,6 +235,6 @@ En la PC abre un chat guardado, mantén pulsado el botón de la barra lateral y 
 
 El vínculo caduca en una hora. Para revocarlo al instante, cierra el diálogo del escritorio. **Olvidar en este iPhone** borra la credencial local. Para recuperar el acceso usa otro PIN.
 
-### Prueba entre repositorios
+### Prueba de la versión anterior
 
 Desde la raíz de Móvil, en una máquina con Python y Swift, ejecuta `python3 -B scripts/test_ide_chat.py /ruta/al/repositorio/ISyCode`. Usa SQLite temporal, el cliente Swift y un servidor HTTP local en puerto efímero. La prueba en iPhone debe comprobar además HTTPS privado, llavero, suspensión y retorno a la app.
